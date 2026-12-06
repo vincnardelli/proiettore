@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Proiettore">
+<meta name="theme-color" content="#0b0d10">
+<title>Telecomando proiettore</title>
+<style>
+  html, body { margin: 0; background: #0b0d10; color: #fff; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  body { padding: 24px 18px calc(24px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; }
+  #now { min-height: 64px; margin-bottom: 20px; }
+  #track { font-size: 22px; font-weight: 600; }
+  #artist { font-size: 16px; color: rgba(255,255,255,.7); margin-top: 4px; }
+  .row { display: flex; gap: 12px; margin-bottom: 12px; }
+  button { flex: 1; font-size: 18px; padding: 20px 8px; border: 0; border-radius: 14px; background: #1c2128; color: #fff; -webkit-tap-highlight-color: transparent; }
+  button:active { background: #fff; color: #000; }
+  button.big { font-size: 30px; padding: 24px 8px; }
+  h2 { font-size: 15px; font-weight: 500; color: rgba(255,255,255,.6); margin: 26px 0 10px; text-transform: uppercase; letter-spacing: .06em; }
+  .pl { display: block; width: 100%; text-align: left; padding: 16px 14px; margin-bottom: 8px; font-size: 17px; }
+  #err { color: #ff8a80; font-size: 15px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div id="now"><div id="track">Telecomando</div><div id="artist">Collegamento al proiettore…</div></div>
+<div class="row">
+  <button class="big" data-c="prev" aria-label="Brano precedente">⏮</button>
+  <button class="big" data-c="toggle" aria-label="Pausa o riprendi">⏯</button>
+  <button class="big" data-c="next" aria-label="Brano successivo">⏭</button>
+</div>
+<div class="row">
+  <button data-c="paint">Cambia quadro</button>
+</div>
+<h2>Playlist</h2>
+<div id="lists"><button class="pl" data-c="lists">Carica le playlist</button></div>
+<div id="err"></div>
+<script>
+var RELAY = 'https://ntfy.sh/';
+var topic = location.hash.slice(1);
+var ok = /^prjc[A-Za-z0-9]{20,}$/.test(topic);
+function err(t) { document.getElementById('err').textContent = t; }
+function send(c) {
+  if (!ok) { return; }
+  fetch(RELAY + topic, { method: 'POST', body: c }).then(function (r) {
+    err(r.ok ? '' : (r.status === 429 ? 'Troppi comandi per oggi, riprova più tardi.' : 'Comando non inviato (' + r.status + ').'));
+  }).catch(function () { err('Nessuna connessione.'); });
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (b && b.dataset.c) { send(b.dataset.c); }
+});
+if (!ok) { err('Apri questa pagina inquadrando il codice mostrato dal proiettore.'); }
+else {
+  var es = new EventSource(RELAY + topic + 'r/sse');
+  es.onmessage = function (ev) {
+    try {
+      var m = JSON.parse(JSON.parse(ev.data).message);
+      if (m.type === 'now') {
+        document.getElementById('track').textContent = m.track || 'Niente in riproduzione';
+        document.getElementById('artist').textContent = m.track ? (m.paused ? 'In pausa · ' : '') + m.artist : '';
+      } else if (m.type === 'lists') {
+        var box = document.getElementById('lists'); box.innerHTML = '';
+        m.names.forEach(function (n, i) {
+          var b = document.createElement('button'); b.className = 'pl'; b.dataset.c = 'play:' + i; b.textContent = n; box.appendChild(b);
+        });
+      }
+    } catch (e) {}
+  };
+  es.onopen = function () { send('hello'); };
+}
+</script>
+</body>
+</html>

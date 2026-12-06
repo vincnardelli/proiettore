@@ -69,6 +69,7 @@
   <div id="qr"></div>
   <div id="msg"></div>
 </div></div>
+<div id="remoteqr" style="position:absolute;right:3vw;top:4vh;text-align:center;font-size:2vh;background:rgba(8,10,12,.8);padding:1.5vh;border-radius:1vh;display:none"><div id="rq" style="background:#fff;padding:1vh;border-radius:.6vh"></div><div style="margin-top:1vh">Telecomando<br>sul telefono</div></div>
 <div id="toast"></div>
 
 <script src="qr.js"></script>
@@ -336,6 +337,54 @@ document.addEventListener('keydown', function (e) {
   else if (k === 40) { nextPainting(); showPlayer(4); }
 });
 
+/* ---------- Telecomando dal telefono ---------- */
+// Il proiettore non passa i tasti alle pagine: i comandi arrivano dal telefono su un canale con nome casuale.
+var ctl = (/[?&]ctl=(prjc[A-Za-z0-9]{20,})/.exec(location.search) || [])[1] || localStorage.getItem(K + 'ctl');
+if (!ctl) {
+  var cr = new Uint8Array(18); crypto.getRandomValues(cr);
+  ctl = 'prjc' + b64url(cr).replace(/[-_]/g, 'x');
+  localStorage.setItem(K + 'ctl', ctl);
+}
+function reply(obj) { fetch(RELAY + ctl + 'r', { method: 'POST', body: JSON.stringify(obj) }).catch(function () {}); }
+function nowPlaying() {
+  var t = state && state.track_window && state.track_window.current_track;
+  return { type: 'now', track: t ? t.name : '', artist: t ? t.artists.map(function (a) { return a.name; }).join(', ') : '', paused: !state || state.paused };
+}
+async function loadPlaylists() {
+  if (!playlists.length) {
+    var r = await api('GET', '/me/playlists?limit=50');
+    playlists = (r.json && r.json.items || []).filter(Boolean).map(function (p) { return { name: p.name, uri: p.uri }; });
+  }
+  return playlists;
+}
+async function command(c) {
+  if (c === 'toggle') { if (player) { await player.togglePlay(); } showPlayer(); }
+  else if (c === 'next') { if (player) { await player.nextTrack(); } showPlayer(); }
+  else if (c === 'prev') { if (player) { await player.previousTrack(); } showPlayer(); }
+  else if (c === 'paint') { nextPainting(); }
+  else if (c === 'qr') { showRemoteQr(60); }
+  else if (c === 'lists') { var l = await loadPlaylists(); reply({ type: 'lists', names: l.map(function (p) { return p.name.slice(0, 60); }).slice(0, 50) }); return; }
+  else if (/^play:\d+$/.test(c)) {
+    var p = (await loadPlaylists())[Number(c.slice(5))];
+    if (p && deviceId) { await api('PUT', '/me/player/play?device_id=' + deviceId, { context_uri: p.uri }); }
+  }
+  else if (c !== 'hello') { return; }
+  setTimeout(function () { reply(nowPlaying()); }, 1200);
+}
+function listenCommands() {
+  var es = new EventSource(RELAY + ctl + '/sse');
+  es.onmessage = function (ev) {
+    try { var m = JSON.parse(ev.data).message; if (m) { command(String(m)).catch(function (e) { toast('Errore: ' + e.message); }); } } catch (e) {}
+  };
+}
+function showRemoteQr(seconds) {
+  var q = qrcode(0, 'L'); q.addData(REDIRECT + 'remote.html#' + ctl); q.make();
+  document.getElementById('rq').innerHTML = q.createSvgTag({ cellSize: 4, margin: 1, scalable: true });
+  var svg = document.querySelector('#rq svg'); svg.style.width = '18vh'; svg.style.height = '18vh'; svg.style.display = 'block';
+  document.getElementById('remoteqr').style.display = 'block';
+  setTimeout(function () { document.getElementById('remoteqr').style.display = 'none'; }, seconds * 1000);
+}
+
 /* ---------- Avvio ---------- */
 (async function () {
   try {
@@ -365,6 +414,8 @@ document.addEventListener('keydown', function (e) {
     var me = await api('GET', '/me');
     if (me.status !== 200) { forget(); await startPairing(); return; }
     startPlayer();
+    listenCommands();
+    showRemoteQr(45);
   } catch (e) { toast('Errore: ' + e.message); }
 })();
 </script>
