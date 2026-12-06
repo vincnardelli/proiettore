@@ -319,6 +319,32 @@ document.body.tabIndex = -1;
 setInterval(refocus, 1500);
 window.addEventListener('blur', function () { setTimeout(refocus, 50); });
 
+/* ---------- Musica ferma quando l'app non è a schermo ---------- */
+// Uscendo alla Home il proiettore lascia la pagina viva sullo sfondo: senza questo la musica continuerebbe.
+var pausedByHide = false, lastFrame = Date.now();
+function hideStop(why) {
+  if (pausedByHide) { return; }
+  dbg('nascosta: ' + why + ' paused=' + (state ? state.paused : '?'));
+  if (player && state && !state.paused) { pausedByHide = true; player.pause(); }
+}
+function showResume(why) {
+  if (!pausedByHide) { return; }
+  dbg('visibile: ' + why);
+  pausedByHide = false;
+  if (player) { player.resume(); }
+}
+document.addEventListener('visibilitychange', function () {
+  dbg('visibilitychange hidden=' + document.hidden);
+  if (document.hidden) { hideStop('visibilitychange'); } else { showResume('visibilitychange'); }
+});
+window.addEventListener('pagehide', function () { hideStop('pagehide'); });
+(function frame() {
+  lastFrame = Date.now();
+  if (!document.hidden) { showResume('fotogramma'); }
+  requestAnimationFrame(frame);
+})();
+setInterval(function () { if (Date.now() - lastFrame > 4000) { hideStop('nessun fotogramma'); } }, 2000);
+
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
   if (k >= 37 && k <= 40 || k === 13) { e.preventDefault(); }
