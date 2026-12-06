@@ -368,7 +368,8 @@ async function command(c) {
     var p = (await loadPlaylists())[Number(c.slice(5))];
     if (p && deviceId) { await api('PUT', '/me/player/play?device_id=' + deviceId, { context_uri: p.uri }); }
   }
-  else if (c !== 'hello') { return; }
+  else if (c === 'hello') { toast('Telecomando collegato'); }
+  else { return; }
   setTimeout(function () { reply(nowPlaying()); }, 1200);
 }
 function listenCommands() {
@@ -415,7 +416,7 @@ function showRemoteQr(seconds) {
     if (me.status !== 200) { forget(); await startPairing(); return; }
     startPlayer();
     listenCommands();
-    showRemoteQr(45);
+    showRemoteQr(120);
   } catch (e) { toast('Errore: ' + e.message); }
 })();
 </script>
