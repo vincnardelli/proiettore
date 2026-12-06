@@ -4,7 +4,9 @@
 <pre id="o">Diagnostica in corso…</pre>
 <script>
 var lines = [];
-function add(m) { lines.push(m); document.getElementById('o').textContent += '\n' + m; }
+function tell(m) { try { if (window.parent !== window) { window.parent.postMessage('DIAG ' + m, '*'); } } catch (e) {} }
+tell('pagina https caricata');
+function add(m) { tell(m); lines.push(m); document.getElementById('o').textContent += '\n' + m; }
 function done() {
   var back = /[?&]back=([^&]+)/.exec(location.search);
   if (window.__sent) return; window.__sent = true;
