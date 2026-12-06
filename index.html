@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Diagnostica</title></head>
+<body style="background:#000;color:#fff;font:2.6vh monospace;padding:3vh">
+<pre id="o">Diagnostica in corso…</pre>
+<script>
+var lines = [];
+function add(m) { lines.push(m); document.getElementById('o').textContent += '\n' + m; }
+function done() {
+  var back = /[?&]back=([^&]+)/.exec(location.search);
+  if (back) { setTimeout(function () { location.href = decodeURIComponent(back) + '?m=' + encodeURIComponent('DIAG ' + lines.join(' | ')); }, 1500); }
+}
+window.onerror = function (m) { add('errore JS: ' + m); };
+(async function () {
+  add('sicuro=' + window.isSecureContext + ' cores=' + navigator.hardwareConcurrency);
+  // 1. protezione contenuti (Widevine) richiesta da Spotify
+  try {
+    var cfg = [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }];
+    var a = await navigator.requestMediaKeySystemAccess('com.widevine.alpha', cfg);
+    add('widevine=ok');
+    try { await a.createMediaKeys(); add('mediakeys=ok'); } catch (e) { add('mediakeys=ERR ' + e.name); }
+  } catch (e) { add('widevine=NO ' + e.name); }
+  // 2. decodifica video software (WebCodecs)
+  if (typeof VideoDecoder === 'undefined') { add('webcodecs=assente'); }
+  else {
+    var cs = ['avc1.42E01E', 'avc1.4D401F', 'avc1.64001F', 'vp09.00.10.08'];
+    for (var i = 0; i < cs.length; i++) {
+      try {
+        var s = await VideoDecoder.isConfigSupported({ codec: cs[i], codedWidth: 640, codedHeight: 360, hardwareAcceleration: 'prefer-software' });
+        add('sw ' + cs[i] + '=' + s.supported);
+      } catch (e) { add('sw ' + cs[i] + '=ERR'); }
+    }
+  }
+  // 3. lettore Spotify: si carica? accetta questo browser?
+  var finished = false;
+  function finish(m) { if (finished) return; finished = true; add(m); done(); }
+  window.onSpotifyWebPlaybackSDKReady = function () {
+    add('sdk=caricato');
+    try {
+      var p = new Spotify.Player({ name: 'Diagnostica', getOAuthToken: function (cb) { cb('token-finto'); } });
+      p.addListener('initialization_error', function (e) { finish('player=NON SUPPORTATO ' + e.message); });
+      p.addListener('authentication_error', function (e) { finish('player=supportato (rifiuta solo il token finto)'); });
+      p.addListener('account_error', function (e) { finish('player=account_error ' + e.message); });
+      p.addListener('ready', function () { finish('player=ready'); });
+      p.connect().then(function (ok) { add('connect=' + ok); });
+    } catch (e) { finish('player=ERR ' + e.message); }
+  };
+  var t = document.createElement('script');
+  t.src = 'https://sdk.scdn.co/spotify-player.js';
+  t.onerror = function () { finish('sdk=NON CARICATO'); };
+  document.body.appendChild(t);
+  setTimeout(function () { finish('player=nessuna risposta in 20s'); }, 20000);
+})();
+</script>
+</body></html>
