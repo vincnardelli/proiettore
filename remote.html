@@ -72,6 +72,24 @@
   .switch.on { background: #30d158; }
   .switch.on::after { transform: translateX(20px); }
   .link { font-size: 13px; font-weight: 500; color: #6aa9ff; text-transform: none; letter-spacing: 0; padding: 6px 0 6px 12px; }
+  nav { flex: none; display: flex; background: rgba(23,27,33,.96); border-top: .5px solid rgba(255,255,255,.12);
+    padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center; font-size: 11px; font-weight: 500;
+    color: rgba(255,255,255,.45); padding: 4px 0; }
+  .tab svg { width: 26px; height: 26px; fill: currentColor; margin-bottom: 3px; }
+  .tab.on { color: #fff; }
+  .tab.down { opacity: .6; }
+  section { display: none; }
+  section.on { display: block; }
+  #chans { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 12px; }
+  .chan { text-align: left; transition: transform .12s; }
+  .chan.down { transform: scale(.95); }
+  .chan i { display: block; width: 100%; padding-top: 56.25%; border-radius: 12px; background: #1c2128 center/cover;
+    box-shadow: 0 0 0 0 #fff; transition: box-shadow .15s; position: relative; }
+  .chan.on i { box-shadow: 0 0 0 3px #30d158; }
+  .chan span { display: block; font-size: 15px; font-weight: 600; margin-top: 8px; }
+  .chan small { display: block; font-size: 12px; color: rgba(255,255,255,.5); margin-top: 2px; min-height: 15px; }
+  .chan.on small { color: #30d158; }
   #err { color: #ff8a80; font-size: 14px; text-align: center; padding: 0 20px; min-height: 0; }
   #err:not(:empty) { padding: 0 20px 10px; }
 </style>
@@ -83,6 +101,7 @@
 </header>
 <div id="err"></div>
 <main>
+<section id="vmusic" class="on">
   <div class="card">
     <div id="now">
       <div id="cover"></div>
@@ -104,15 +123,29 @@
 
   <h2>Playlist <button class="link" data-a="reload">Aggiorna</button></h2>
   <div class="rows" id="lists"><div class="line"><span style="color:rgba(255,255,255,.5)">Carico le playlist…</span></div></div>
+</section>
+<section id="vnews">
+  <h2 style="margin-top:6px">Canali</h2>
+  <div id="chans"></div>
+  <div class="rows" style="margin-top:18px">
+    <button class="line" data-a="news:-1"><span>Tutti gli schermi</span><em>›</em></button>
+  </div>
+  <p style="font-size:13px;color:rgba(255,255,255,.45);margin:14px 4px">Tocca un canale per metterlo in grande con l’audio. Gli altri restano come immagini che si aggiornano ogni minuto.</p>
+</section>
 </main>
+<nav>
+  <button class="tab on" id="tmusic" data-a="tab:music"><svg viewBox="0 0 24 24"><path d="M9 4v10.2A3.5 3.5 0 1 0 11 17.5V8h7V4z"/></svg>Musica</button>
+  <button class="tab" id="tnews" data-a="tab:news"><svg viewBox="0 0 24 24"><path d="M3 5h18v12H3zM8 19h8v1.6H8z"/></svg>News</button>
+</nav>
 
 <script src="paintings.js"></script>
+<script src="channels.js"></script>
 <script>
 var RELAY = 'https://ntfy.sh/';
 var DEMO = /[?&]demo=1/.test(location.search);
 var topic = location.hash.slice(1);
 var ok = DEMO || /^prjc[A-Za-z0-9]{20,}$/.test(topic);
-var S = { track: '', artist: '', paused: true, cover: '', painting: -1, locked: false };
+var S = { track: '', artist: '', paused: true, cover: '', painting: -1, locked: false, mode: 'music', news: -1, nstate: '' };
 var lists = [], gotState = false, es = null, waitTimer = null;
 var $ = function (id) { return document.getElementById(id); };
 
@@ -125,6 +158,14 @@ function render() {
   $('cover').style.backgroundImage = S.cover ? 'url("' + S.cover + '")' : 'none';
   $('pp').setAttribute('d', S.paused ? 'M7 4l14 8-14 8z' : 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z');
   $('lock').className = 'switch' + (S.locked ? ' on' : '');
+  ['music', 'news'].forEach(function (m) {
+    $('v' + m).className = S.mode === m ? 'on' : ''; $('t' + m).className = 'tab' + (S.mode === m ? ' on' : '');
+  });
+  var ch = document.querySelectorAll('.chan');
+  for (var c = 0; c < ch.length; c++) {
+    ch[c].className = 'chan' + (c === S.news ? ' on' : '');
+    ch[c].querySelector('small').textContent = c === S.news ? 'In grande con audio' : '';
+  }
   var th = document.querySelectorAll('.thumb');
   for (var i = 0; i < th.length; i++) { th[i].className = 'thumb' + (i === S.painting ? ' on' : ''); }
 }
@@ -152,6 +193,11 @@ function act(a) {
   else if (a === 'next' || a === 'prev' || a === 'paint') { send(a); }
   else if (a === 'lock') { S.locked = !S.locked; send('lock:' + (S.locked ? 1 : 0)); }
   else if (a === 'reload') { $('lists').innerHTML = '<div class="line"><span style="color:rgba(255,255,255,.5)">Carico le playlist…</span></div>'; send('lists'); }
+  else if (a.indexOf('tab:') === 0) {
+    var m = a.slice(4); if (m === S.mode) { return; }
+    S.mode = m; S.news = -1; send('mode:' + m); if (m === 'news') { chanThumbs(); S.paused = true; }
+  }
+  else if (a.indexOf('news:') === 0) { S.news = Number(a.slice(5)); S.mode = 'news'; send(a); }
   else if (a.indexOf('show:') === 0) { S.painting = Number(a.slice(5)); send(a); }
   else if (a.indexOf('play:') === 0) { S.paused = false; send(a); }
   render();
@@ -198,12 +244,27 @@ document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) 
   var all = strip.querySelectorAll('i'); for (var k = 0; k < all.length; k++) { io.observe(all[k]); }
 })();
 
+// Canali news
+function chanThumbs() {
+  var el = document.querySelectorAll('.chan i');
+  for (var k = 0; k < el.length; k++) { el[k].style.backgroundImage = 'url("' + channelThumb(CHANNELS[k], false) + '")'; }
+}
+CHANNELS.forEach(function (c, i) {
+  var b = document.createElement('button'); b.className = 'chan'; b.dataset.a = 'news:' + i;
+  b.appendChild(document.createElement('i'));
+  var s = document.createElement('span'); s.textContent = c.name; b.appendChild(s);
+  b.appendChild(document.createElement('small'));
+  $('chans').appendChild(b);
+});
+setInterval(function () { if (S.mode === 'news' && !document.hidden) { chanThumbs(); } }, 60000);
+
 function onMessage(m) {
   if (m.type === 'now') {
     var first = !gotState; gotState = true; clearTimeout(waitTimer);
     S.track = m.track; S.artist = m.artist; S.paused = m.paused; S.cover = m.cover || '';
     if (typeof m.painting === 'number') { S.painting = m.painting; }
     S.locked = !!m.locked;
+    if (m.mode) { if (m.mode === 'news' && S.mode !== 'news') { chanThumbs(); } S.mode = m.mode; S.news = typeof m.news === 'number' ? m.news : -1; }
     status('ok', 'Collegato'); render();
     if (first) {
       var t = document.querySelectorAll('.thumb')[S.painting];

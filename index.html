@@ -41,6 +41,19 @@
   #setup h1 { font-size: 4.4vh; font-weight: 500; margin: 0 0 3vh; }
   #qr { background: #fff; display: inline-block; padding: 2vh; border-radius: 1vh; }
   #msg { font-size: 2.6vh; margin-top: 2.5vh; color: rgba(255,255,255,.8); white-space: pre-wrap; }
+  #news { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; display: none; z-index: 5;
+    box-sizing: border-box; padding: .5vh; grid-gap: .5vh; }
+  #news.on { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); }
+  #news.focus { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); }
+  .ch { position: relative; background: #111 center/cover; overflow: hidden; border-radius: .6vh; }
+  .ch.big { grid-column: 1 / 4; grid-row: 1 / 4; background-image: none !important; }
+  .ch b { position: absolute; left: 0; bottom: 0; padding: .7vh 1.1vw; font-size: 2.2vh; font-weight: 500;
+    background: rgba(0,0,0,.72); border-top-right-radius: .6vh; z-index: 2; }
+  .ch iframe, .ch .yt { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+  #nclock { display: none; grid-column: 3 / 5; grid-row: 4; align-items: center; justify-content: center;
+    font-size: 11vh; font-weight: 200; color: rgba(255,255,255,.85); }
+  #news.focus #nclock { display: flex; }
+  #setup, #toast, #remoteqr { z-index: 10; }
   #toast { position: absolute; left: 50%; top: 4vh; transform: translateX(-50%); background: rgba(0,0,0,.75);
     padding: 1.2vh 2vw; border-radius: 1vh; font-size: 2.4vh; opacity: 0; transition: opacity .5s; }
   #toast.on { opacity: 1; }
@@ -70,10 +83,12 @@
   <div id="msg"></div>
 </div></div>
 <div id="remoteqr" style="position:absolute;right:3vw;top:4vh;text-align:center;font-size:2vh;background:rgba(8,10,12,.8);padding:1.5vh;border-radius:1vh;display:none"><div id="rq" style="background:#fff;padding:1vh;border-radius:.6vh"></div><div style="margin-top:1vh">Telecomando<br>sul telefono</div></div>
+<div id="news"><div id="nclock"></div></div>
 <div id="toast"></div>
 
 <script src="qr.js"></script>
 <script src="paintings.js"></script>
+<script src="channels.js"></script>
 <script>
 /* ---------- Quadri ---------- */
 var PAINTING_SECONDS = 90;
@@ -305,19 +320,103 @@ document.body.tabIndex = -1;
 setInterval(refocus, 1500);
 window.addEventListener('blur', function () { setTimeout(refocus, 50); });
 
+/* ---------- News ---------- */
+// Il proiettore decodifica un solo video alla volta: un canale è in diretta, gli altri sono immagini che si aggiornano.
+var mode = 'music', newsSel = -1, newsState = '', wasPlaying = false, tiles = [], ytPlayer = null, ytApi = null, thumbTimer = null;
+var YT_STATES = { '-1': 'in avvio', 0: 'finito', 1: 'in onda', 2: 'in pausa', 3: 'carico', 5: 'pronto' };
+function buildNews() {
+  if (tiles.length) { return; }
+  var box = document.getElementById('news');
+  CHANNELS.forEach(function (c) {
+    var d = document.createElement('div'); d.className = 'ch';
+    var b = document.createElement('b'); b.textContent = c.name; d.appendChild(b);
+    box.insertBefore(d, document.getElementById('nclock')); tiles.push(d);
+  });
+}
+function refreshThumbs() {
+  tiles.forEach(function (el, i) {
+    if (i === newsSel) { return; }
+    var url = channelThumb(CHANNELS[i], newsSel < 0), img = new Image();
+    img.onload = function () { el.style.backgroundImage = 'url("' + url + '")'; };
+    img.src = url;
+  });
+  var n = new Date();
+  document.getElementById('nclock').textContent = ('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2);
+}
+function liveClear() {
+  if (ytPlayer) { try { ytPlayer.destroy(); } catch (e) {} ytPlayer = null; }
+  tiles.forEach(function (el) {
+    var x = el.querySelectorAll('iframe, .yt'); for (var k = 0; k < x.length; k++) { el.removeChild(x[k]); }
+  });
+}
+function loadYT() {
+  if (!ytApi) {
+    ytApi = new Promise(function (res) {
+      window.onYouTubeIframeAPIReady = res;
+      var s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.body.appendChild(s);
+    });
+  }
+  return ytApi;
+}
+function selectNews(i) {
+  if (i >= CHANNELS.length) { return; }
+  liveClear();
+  newsSel = i; newsState = '';
+  tiles.forEach(function (el, k) { el.className = 'ch' + (k === i ? ' big' : ''); });
+  document.getElementById('news').className = 'on' + (i >= 0 ? ' focus' : '');
+  refreshThumbs();
+  if (i < 0) { return; }
+  var c = CHANNELS[i], el = tiles[i];
+  if (c.src) {
+    var f = document.createElement('iframe');
+    f.setAttribute('allow', 'autoplay; encrypted-media; fullscreen');
+    f.src = c.src; el.appendChild(f); newsState = 'in onda';
+    return;
+  }
+  var d = document.createElement('div'); d.className = 'yt'; el.appendChild(d);
+  newsState = 'carico';
+  loadYT().then(function () {
+    if (newsSel !== i || mode !== 'news' || !d.parentNode) { return; }
+    ytPlayer = new YT.Player(d, { videoId: c.yt, width: '100%', height: '100%',
+      playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3 },
+      events: {
+        onReady: function (e) { e.target.unMute(); e.target.setVolume(100); e.target.playVideo(); },
+        onStateChange: function (e) { newsState = YT_STATES[e.data] || String(e.data); dbg('news ' + c.name + ' ' + newsState); },
+        onError: function (e) { newsState = 'errore ' + e.data; toast(c.name + ': diretta non disponibile (' + e.data + ')'); }
+      } });
+  });
+}
+function setMode(m) {
+  if (m === mode) { return; }
+  mode = m;
+  if (m === 'news') {
+    wasPlaying = !!(state && !state.paused);
+    if (player && wasPlaying) { player.pause(); }
+    buildNews(); selectNews(-1);
+    thumbTimer = setInterval(refreshThumbs, 60000);
+  } else {
+    clearInterval(thumbTimer); liveClear(); newsSel = -1;
+    document.getElementById('news').className = '';
+    if (player && wasPlaying) { player.resume(); }
+  }
+}
+
 /* ---------- Musica ferma quando l'app non è a schermo ---------- */
 // Uscendo alla Home il proiettore lascia la pagina viva sullo sfondo: senza questo la musica continuerebbe.
-var pausedByHide = false, lastFrame = Date.now();
+var hiddenNow = false, pausedByHide = false, hiddenNews = -1, lastFrame = Date.now();
 function hideStop(why) {
-  if (pausedByHide) { return; }
+  if (hiddenNow) { return; }
+  hiddenNow = true;
   dbg('nascosta: ' + why + ' paused=' + (state ? state.paused : '?'));
   if (player && state && !state.paused) { pausedByHide = true; player.pause(); }
+  if (mode === 'news' && newsSel >= 0) { hiddenNews = newsSel; selectNews(-1); }
 }
 function showResume(why) {
-  if (!pausedByHide) { return; }
+  if (!hiddenNow) { return; }
+  hiddenNow = false;
   dbg('visibile: ' + why);
-  pausedByHide = false;
-  if (player) { player.resume(); }
+  if (pausedByHide) { pausedByHide = false; if (player && mode === 'music') { player.resume(); } }
+  if (hiddenNews >= 0) { var n = hiddenNews; hiddenNews = -1; if (mode === 'news') { selectNews(n); } }
 }
 document.addEventListener('visibilitychange', function () {
   dbg('visibilitychange hidden=' + document.hidden);
@@ -363,7 +462,8 @@ function nowPlaying() {
   var imgs = (t && t.album && t.album.images) || [];
   var small = imgs.slice().sort(function (a, b) { return (a.width || 0) - (b.width || 0); })[1] || imgs[0];
   return { type: 'now', track: t ? t.name : '', artist: t ? t.artists.map(function (a) { return a.name; }).join(', ') : '',
-    paused: !state || state.paused, cover: small ? small.url : '', painting: pos < 0 ? -1 : order[pos], locked: locked };
+    paused: !state || state.paused, cover: small ? small.url : '', painting: pos < 0 ? -1 : order[pos], locked: locked,
+    mode: mode, news: newsSel, nstate: newsState };
 }
 async function loadPlaylists() {
   if (!playlists.length) {
@@ -379,6 +479,8 @@ async function command(c) {
   else if (c === 'paint') { nextPainting(); }
   else if (/^show:\d+$/.test(c)) { showPainting(Number(c.slice(5))); }
   else if (c === 'lock:1' || c === 'lock:0') { setLocked(c === 'lock:1'); toast(locked ? 'Quadro bloccato' : 'I quadri tornano a scorrere'); }
+  else if (c === 'mode:news' || c === 'mode:music') { setMode(c.slice(5)); }
+  else if (/^news:-?\d+$/.test(c)) { setMode('news'); selectNews(Number(c.slice(5))); }
   else if (c === 'sync') { }
   else if (c === 'qr') { showRemoteQr(60); }
   else if (c === 'lists') { var l = await loadPlaylists(); reply({ type: 'lists', names: l.map(function (p) { return p.name.slice(0, 60); }).slice(0, 50) }); return; }
