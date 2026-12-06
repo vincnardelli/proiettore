@@ -1,59 +1,140 @@
 <!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8"><title>Diagnostica</title></head>
-<body style="background:#000;color:#fff;font:2.6vh monospace;padding:3vh">
-<pre id="o">Diagnostica in corso…</pre>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Proiettore</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #101418; color: #fff; font-family: sans-serif; }
+  #box { padding: 6vh 6vw; }
+  h1 { font-size: 6vh; margin: 0 0 3vh; }
+  #log { font-size: 3.4vh; line-height: 1.5; white-space: pre-wrap; }
+  .ok { color: #7CFC9A; } .ko { color: #FF8A80; }
+  button { font-size: 3.4vh; padding: 1.5vh 3vw; margin-top: 3vh; }
+</style>
+</head>
+<body>
+<div id="box">
+  <h1>Prova Spotify</h1>
+  <div id="log"></div>
+  <button id="reset">Esci e rifai il login</button>
+</div>
 <script>
-var lines = [];
-function tell(m) { try { if (window.parent !== window) { window.parent.postMessage('DIAG ' + m, '*'); } } catch (e) {} }
-tell('pagina https caricata');
-function add(m) { tell(m); lines.push(m); document.getElementById('o').textContent += '\n' + m; }
-function done() {
-  var back = /[?&]back=([^&]+)/.exec(location.search);
-  if (window.__sent) return; window.__sent = true;
-  if (back) { setTimeout(function () { location.href = decodeURIComponent(back) + '?m=' + encodeURIComponent('DIAG ' + lines.join(' | ')); }, 1500); }
+var CLIENT_ID = 'c974b1e28d534facb316b5be05226236';
+var REDIRECT = 'https://www.vincnardelli.com/proiettore/';
+var SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state playlist-read-private';
+var K = 'proiettore_spotify_';
+
+function say(text, cls) {
+  var d = document.createElement('div');
+  if (cls) { d.className = cls; }
+  d.textContent = text;
+  document.getElementById('log').appendChild(d);
 }
-window.onerror = function (m) { add('errore JS: ' + m); };
-function withTimeout(p, ms, label) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej({ name: 'TIMEOUT ' + label }); }, ms); })]); }
-setTimeout(function () { add('chiusura forzata a 30s'); done(); }, 30000);
-(async function () {
-  add('sicuro=' + window.isSecureContext + ' cores=' + navigator.hardwareConcurrency);
-  // 1. protezione contenuti (Widevine) richiesta da Spotify
-  try {
-    var cfg = [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }];
-    var a = await withTimeout(navigator.requestMediaKeySystemAccess('com.widevine.alpha', cfg), 5000, 'widevine');
-    add('widevine=ok');
-    try { await withTimeout(a.createMediaKeys(), 5000, 'mediakeys'); add('mediakeys=ok'); } catch (e) { add('mediakeys=ERR ' + e.name); }
-  } catch (e) { add('widevine=NO ' + e.name); }
-  // 2. decodifica video software (WebCodecs)
-  if (typeof VideoDecoder === 'undefined') { add('webcodecs=assente'); }
-  else {
-    var cs = ['avc1.42E01E', 'avc1.4D401F', 'avc1.64001F', 'vp09.00.10.08'];
-    for (var i = 0; i < cs.length; i++) {
-      try {
-        var s = await withTimeout(VideoDecoder.isConfigSupported({ codec: cs[i], codedWidth: 640, codedHeight: 360, hardwareAcceleration: 'prefer-software' }), 3000, 'vd');
-        add('sw ' + cs[i] + '=' + s.supported);
-      } catch (e) { add('sw ' + cs[i] + '=ERR'); }
-    }
-  }
-  // 3. lettore Spotify: si carica? accetta questo browser?
-  var finished = false;
-  function finish(m) { if (finished) return; finished = true; add(m); done(); }
+window.onerror = function (m) { say('Errore: ' + m, 'ko'); };
+document.getElementById('reset').onclick = function () {
+  ['access', 'refresh', 'expires', 'verifier'].forEach(function (k) { localStorage.removeItem(K + k); });
+  location.href = REDIRECT;
+};
+
+function b64url(buf) {
+  var s = btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
+  return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function form(obj) {
+  return Object.keys(obj).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(obj[k]); }).join('&');
+}
+async function tokenRequest(params) {
+  var r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(params)
+  });
+  var j = await r.json();
+  if (!r.ok) { throw new Error(j.error_description || j.error || ('HTTP ' + r.status)); }
+  localStorage.setItem(K + 'access', j.access_token);
+  if (j.refresh_token) { localStorage.setItem(K + 'refresh', j.refresh_token); }
+  localStorage.setItem(K + 'expires', String(Date.now() + (j.expires_in - 60) * 1000));
+  return j.access_token;
+}
+async function startLogin() {
+  var rnd = new Uint8Array(48); crypto.getRandomValues(rnd);
+  var verifier = b64url(rnd);
+  localStorage.setItem(K + 'verifier', verifier);
+  var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  location.href = 'https://accounts.spotify.com/authorize?' + form({
+    client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
+    code_challenge_method: 'S256', code_challenge: b64url(hash), scope: SCOPES
+  });
+}
+async function getToken() {
+  var access = localStorage.getItem(K + 'access');
+  if (access && Date.now() < Number(localStorage.getItem(K + 'expires'))) { return access; }
+  var refresh = localStorage.getItem(K + 'refresh');
+  if (refresh) { return tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh, client_id: CLIENT_ID }); }
+  return null;
+}
+async function api(method, path, body) {
+  var t = await getToken();
+  var r = await fetch('https://api.spotify.com/v1' + path, {
+    method: method, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  var text = await r.text();
+  return { status: r.status, json: text ? (function () { try { return JSON.parse(text); } catch (e) { return null; } })() : null };
+}
+
+function startPlayer() {
   window.onSpotifyWebPlaybackSDKReady = function () {
-    add('sdk=caricato');
-    try {
-      var p = new Spotify.Player({ name: 'Diagnostica', getOAuthToken: function (cb) { cb('token-finto'); } });
-      p.addListener('initialization_error', function (e) { finish('player=NON SUPPORTATO ' + e.message); });
-      p.addListener('authentication_error', function (e) { finish('player=supportato (rifiuta solo il token finto)'); });
-      p.addListener('account_error', function (e) { finish('player=account_error ' + e.message); });
-      p.addListener('ready', function () { finish('player=ready'); });
-      p.connect().then(function (ok) { add('connect=' + ok); });
-    } catch (e) { finish('player=ERR ' + e.message); }
+    say('Lettore Spotify caricato.');
+    var player = new Spotify.Player({
+      name: 'Proiettore',
+      getOAuthToken: function (cb) { getToken().then(cb); },
+      volume: 0.5
+    });
+    player.addListener('initialization_error', function (e) { say('IL BROWSER NON È SUPPORTATO: ' + e.message, 'ko'); });
+    player.addListener('authentication_error', function (e) { say('Errore di accesso: ' + e.message, 'ko'); });
+    player.addListener('account_error', function (e) { say('Errore account (serve Premium): ' + e.message, 'ko'); });
+    player.addListener('playback_error', function (e) { say('Errore di riproduzione: ' + e.message, 'ko'); });
+    player.addListener('not_ready', function () { say('Lettore scollegato.', 'ko'); });
+    player.addListener('ready', async function (d) {
+      say('PRONTO: il proiettore è un dispositivo Spotify.', 'ok');
+      var r = await api('PUT', '/me/player', { device_ids: [d.device_id], play: true });
+      say('Avvio della musica: risposta ' + r.status + (r.json && r.json.error ? ' ' + r.json.error.message : ''));
+    });
+    var last = '';
+    player.addListener('player_state_changed', function (s) {
+      if (!s || !s.track_window || !s.track_window.current_track) { return; }
+      var t = s.track_window.current_track;
+      var line = (s.paused ? 'In pausa: ' : 'IN RIPRODUZIONE: ') + t.name + ' · ' + t.artists.map(function (a) { return a.name; }).join(', ');
+      if (line !== last) { last = line; say(line, s.paused ? '' : 'ok'); }
+    });
+    player.connect().then(function (ok) { say('Collegamento: ' + (ok ? 'riuscito' : 'fallito'), ok ? '' : 'ko'); });
   };
-  var t = document.createElement('script');
-  t.src = 'https://sdk.scdn.co/spotify-player.js';
-  t.onerror = function () { finish('sdk=NON CARICATO'); };
-  document.body.appendChild(t);
-  setTimeout(function () { finish('player=nessuna risposta in 20s'); }, 20000);
+  var s = document.createElement('script');
+  s.src = 'https://sdk.scdn.co/spotify-player.js';
+  s.onerror = function () { say('Il lettore Spotify non si è caricato.', 'ko'); };
+  document.body.appendChild(s);
+}
+
+(async function () {
+  say('Contesto sicuro: ' + window.isSecureContext);
+  try {
+    var q = new URLSearchParams(location.search);
+    if (q.get('error')) { say('Login rifiutato: ' + q.get('error'), 'ko'); return; }
+    if (q.get('code')) {
+      say('Login ricevuto, chiedo il permesso…');
+      await tokenRequest({
+        grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT,
+        client_id: CLIENT_ID, code_verifier: localStorage.getItem(K + 'verifier')
+      });
+      history.replaceState(null, '', REDIRECT);
+    }
+    var token = await getToken();
+    if (!token) { say('Apro il login di Spotify…'); setTimeout(startLogin, 1500); return; }
+    var me = await api('GET', '/me');
+    if (me.status !== 200) { say('Permesso non valido (' + me.status + '), rifaccio il login…', 'ko'); localStorage.removeItem(K + 'access'); localStorage.removeItem(K + 'refresh'); setTimeout(startLogin, 2000); return; }
+    say('Accesso riuscito. Piano: ' + me.json.product, me.json.product === 'premium' ? 'ok' : 'ko');
+    startPlayer();
+  } catch (e) { say('Errore: ' + e.message, 'ko'); }
 })();
 </script>
-</body></html>
+</body>
+</html>
