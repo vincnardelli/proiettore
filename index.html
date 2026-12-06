@@ -291,6 +291,27 @@ async function choose() {
 }
 
 /* ---------- Telecomando ---------- */
+// Diagnostica facoltativa: con ?debug=<canale> i tasti ricevuti vengono segnalati per capire cosa arriva.
+var DEBUG = (/[?&]debug=([A-Za-z0-9]{12,})/.exec(location.search) || [])[1];
+function dbg(m) { if (DEBUG) { fetch('https://ntfy.sh/' + DEBUG, { method: 'POST', body: m }).catch(function () {}); } }
+if (DEBUG) {
+  ['keydown', 'keyup', 'keypress'].forEach(function (ev) {
+    window.addEventListener(ev, function (e) { dbg(ev + ' code=' + e.keyCode + ' key=' + e.key + ' target=' + (e.target && e.target.tagName)); }, true);
+  });
+  window.addEventListener('blur', function () { dbg('blur attivo=' + (document.activeElement && document.activeElement.tagName)); });
+  window.addEventListener('focus', function () { dbg('focus'); });
+  setTimeout(function () { dbg('avvio hasFocus=' + document.hasFocus() + ' attivo=' + (document.activeElement && document.activeElement.tagName) + ' iframe=' + document.querySelectorAll('iframe').length); }, 8000);
+}
+// Il lettore Spotify crea un riquadro nascosto che può rubare i tasti: li riporto alla pagina.
+function refocus() {
+  var a = document.activeElement;
+  if (a && a.tagName === 'IFRAME') { a.blur(); }
+  if (!document.hasFocus() || (a && a.tagName === 'IFRAME')) { window.focus(); document.body.focus(); }
+}
+document.body.tabIndex = -1;
+setInterval(refocus, 1500);
+window.addEventListener('blur', function () { setTimeout(refocus, 50); });
+
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
   if (k >= 37 && k <= 40 || k === 13) { e.preventDefault(); }
