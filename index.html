@@ -459,6 +459,7 @@ if (!ctl) {
 }
 // Collegamento diretto e senza limiti di messaggi; il nome casuale del canale fa da chiave.
 var BROKER = 'wss://broker.emqx.io:8084/mqtt', link = null, pushTimer = null;
+var spotify = '';
 function reply(obj) {
   if (link) { link.publish('proiettore/' + ctl + '/' + (obj.type === 'lists' ? 'lists' : 'state'), JSON.stringify(obj), { retain: true }); }
 }
@@ -470,7 +471,7 @@ function nowPlaying() {
   var small = imgs.slice().sort(function (a, b) { return (a.width || 0) - (b.width || 0); })[1] || imgs[0];
   return { type: 'now', track: t ? t.name : '', artist: t ? t.artists.map(function (a) { return a.name; }).join(', ') : '',
     paused: !state || state.paused, cover: small ? small.url : '', painting: pos < 0 ? -1 : order[pos], locked: locked,
-    mode: mode, news: newsSel, nstate: newsState };
+    mode: mode, news: newsSel, nstate: newsState, spotify: spotify };
 }
 async function loadPlaylists() {
   if (!playlists.length) {
@@ -537,14 +538,18 @@ function showRemoteQr(seconds) {
     nextPainting();
     if (DEMO) { render('Almost Blue', 'Chet Baker', '', false); state = { position: 61000, duration: 180000, paused: false }; stateAt = Date.now(); showPlayer(600); return; }
     if (q.get('error')) { toast('Login rifiutato: ' + q.get('error')); }
-    var token = await getToken();
-    if (!token) { await startPairing(); return; }
-    var me = await api('GET', '/me');
-    if (me.status !== 200) { forget(); await startPairing(); return; }
-    startPlayer();
+    // Il telecomando parte comunque: quadri e news funzionano anche se Spotify ha problemi.
     listenCommands();
+    var token = await getToken();
+    if (!token) { spotify = 'login'; await startPairing(); return; }
+    var me = await api('GET', '/me');
+    // Solo un accesso davvero scaduto fa rifare il login; un errore passeggero no.
+    if (me.status === 401) { spotify = 'login'; forget(); await startPairing(); return; }
+    if (me.status !== 200) { spotify = 'errore ' + me.status; toast('Spotify risponde con errore ' + me.status); }
+    else { spotify = 'ok'; }
+    startPlayer();
     showRemoteQr(120);
-  } catch (e) { toast('Errore: ' + e.message); }
+  } catch (e) { spotify = 'errore: ' + e.message; toast('Errore: ' + e.message); pushState(); }
 })();
 </script>
 </body>
