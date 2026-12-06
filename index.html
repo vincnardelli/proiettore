@@ -7,17 +7,20 @@ var lines = [];
 function add(m) { lines.push(m); document.getElementById('o').textContent += '\n' + m; }
 function done() {
   var back = /[?&]back=([^&]+)/.exec(location.search);
+  if (window.__sent) return; window.__sent = true;
   if (back) { setTimeout(function () { location.href = decodeURIComponent(back) + '?m=' + encodeURIComponent('DIAG ' + lines.join(' | ')); }, 1500); }
 }
 window.onerror = function (m) { add('errore JS: ' + m); };
+function withTimeout(p, ms, label) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej({ name: 'TIMEOUT ' + label }); }, ms); })]); }
+setTimeout(function () { add('chiusura forzata a 30s'); done(); }, 30000);
 (async function () {
   add('sicuro=' + window.isSecureContext + ' cores=' + navigator.hardwareConcurrency);
   // 1. protezione contenuti (Widevine) richiesta da Spotify
   try {
     var cfg = [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }];
-    var a = await navigator.requestMediaKeySystemAccess('com.widevine.alpha', cfg);
+    var a = await withTimeout(navigator.requestMediaKeySystemAccess('com.widevine.alpha', cfg), 5000, 'widevine');
     add('widevine=ok');
-    try { await a.createMediaKeys(); add('mediakeys=ok'); } catch (e) { add('mediakeys=ERR ' + e.name); }
+    try { await withTimeout(a.createMediaKeys(), 5000, 'mediakeys'); add('mediakeys=ok'); } catch (e) { add('mediakeys=ERR ' + e.name); }
   } catch (e) { add('widevine=NO ' + e.name); }
   // 2. decodifica video software (WebCodecs)
   if (typeof VideoDecoder === 'undefined') { add('webcodecs=assente'); }
@@ -25,7 +28,7 @@ window.onerror = function (m) { add('errore JS: ' + m); };
     var cs = ['avc1.42E01E', 'avc1.4D401F', 'avc1.64001F', 'vp09.00.10.08'];
     for (var i = 0; i < cs.length; i++) {
       try {
-        var s = await VideoDecoder.isConfigSupported({ codec: cs[i], codedWidth: 640, codedHeight: 360, hardwareAcceleration: 'prefer-software' });
+        var s = await withTimeout(VideoDecoder.isConfigSupported({ codec: cs[i], codedWidth: 640, codedHeight: 360, hardwareAcceleration: 'prefer-software' }), 3000, 'vd');
         add('sw ' + cs[i] + '=' + s.supported);
       } catch (e) { add('sw ' + cs[i] + '=ERR'); }
     }
