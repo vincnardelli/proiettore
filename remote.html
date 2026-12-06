@@ -140,6 +140,7 @@
 
 <script src="paintings.js"></script>
 <script src="channels.js"></script>
+<script src="grab.js"></script>
 <script src="mqtt.js"></script>
 <script>
 var BROKER = 'wss://broker.emqx.io:8084/mqtt', link = null;
@@ -247,7 +248,24 @@ document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) 
 // Canali news
 function chanThumbs() {
   var el = document.querySelectorAll('.chan i');
-  for (var k = 0; k < el.length; k++) { el[k].style.backgroundImage = 'url("' + channelThumb(CHANNELS[k], false) + '")'; }
+  for (var k = 0; k < el.length; k++) { if (!stills[k]) { el[k].style.backgroundImage = 'url("' + channelThumb(CHANNELS[k], false) + '")'; } }
+  grabAll();
+}
+// Fotogrammi veri per i canali che hanno un flusso diretto (vedi grab.js).
+var stills = {}, grabbing = false;
+async function grabAll() {
+  if (grabbing || !Grab.supported) { return; }
+  grabbing = true;
+  var el = document.querySelectorAll('.chan i');
+  for (var k = 0; k < CHANNELS.length && S.mode === 'news' && !document.hidden; k++) {
+    if (!CHANNELS[k].hls) { continue; }
+    try {
+      var url = await Promise.race([Grab.still(CHANNELS[k].hls, 480), new Promise(function (_, no) { setTimeout(function () { no(new Error('tempo')); }, 12000); })]);
+      var old = stills[k]; stills[k] = url; el[k].style.backgroundImage = 'url("' + url + '")';
+      if (old) { (function (o) { setTimeout(function () { URL.revokeObjectURL(o); }, 3000); })(old); }
+    } catch (e) {}
+  }
+  grabbing = false;
 }
 CHANNELS.forEach(function (c, i) {
   var b = document.createElement('button'); b.className = 'chan'; b.dataset.a = 'news:' + i;
@@ -256,7 +274,7 @@ CHANNELS.forEach(function (c, i) {
   b.appendChild(document.createElement('small'));
   $('chans').appendChild(b);
 });
-setInterval(function () { if (S.mode === 'news' && !document.hidden) { chanThumbs(); } }, 60000);
+setInterval(function () { if (S.mode === 'news' && !document.hidden) { grabAll(); } }, 20000);
 
 function onMessage(m) {
   if (m.type === 'off') { gotState = false; status('off', 'App chiusa sul proiettore'); return; }

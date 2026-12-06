@@ -89,6 +89,7 @@
 <script src="qr.js"></script>
 <script src="paintings.js"></script>
 <script src="channels.js"></script>
+<script src="grab.js"></script>
 <script src="mqtt.js"></script>
 <script>
 /* ---------- Quadri ---------- */
@@ -336,13 +337,33 @@ function buildNews() {
 }
 function refreshThumbs() {
   tiles.forEach(function (el, i) {
-    if (i === newsSel) { return; }
+    if (i === newsSel || stills[i]) { return; }
     var url = channelThumb(CHANNELS[i], newsSel < 0), img = new Image();
     img.onload = function () { el.style.backgroundImage = 'url("' + url + '")'; };
     img.src = url;
   });
   var n = new Date();
   document.getElementById('nclock').textContent = ('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2);
+}
+// Fotogrammi veri, a rotazione, per i canali che hanno un flusso diretto (vedi grab.js).
+var stills = {}, grabRun = 0, grabOk = 0, grabErr = '';
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+async function grabLoop() {
+  if (!Grab.supported) { grabErr = 'non supportato'; return; }
+  var run = ++grabRun;
+  while (mode === 'news' && run === grabRun) {
+    for (var i = 0; i < CHANNELS.length && mode === 'news' && run === grabRun; i++) {
+      if (!CHANNELS[i].hls || i === newsSel || hiddenNow) { continue; }
+      try {
+        var url = await Promise.race([Grab.still(CHANNELS[i].hls, 640), sleep(12000).then(function () { throw new Error('tempo scaduto'); })]);
+        var old = stills[i]; stills[i] = url; grabOk++;
+        if (i !== newsSel) { tiles[i].style.backgroundImage = 'url("' + url + '")'; }
+        if (old) { (function (o) { setTimeout(function () { URL.revokeObjectURL(o); }, 3000); })(old); }
+      } catch (e) { grabErr = CHANNELS[i].name + ': ' + e.message; }
+      await sleep(1000);
+    }
+    await sleep(4000);
+  }
 }
 function liveClear() {
   if (ytPlayer) { try { ytPlayer.destroy(); } catch (e) {} ytPlayer = null; }
@@ -395,8 +416,9 @@ function setMode(m) {
     if (player && wasPlaying) { player.pause(); }
     buildNews(); selectNews(-1);
     thumbTimer = setInterval(refreshThumbs, 60000);
+    grabLoop();
   } else {
-    clearInterval(thumbTimer); liveClear(); newsSel = -1;
+    clearInterval(thumbTimer); liveClear(); newsSel = -1; grabRun++;
     document.getElementById('news').className = '';
     if (player && wasPlaying) { player.resume(); }
   }
@@ -471,7 +493,7 @@ function nowPlaying() {
   var small = imgs.slice().sort(function (a, b) { return (a.width || 0) - (b.width || 0); })[1] || imgs[0];
   return { type: 'now', track: t ? t.name : '', artist: t ? t.artists.map(function (a) { return a.name; }).join(', ') : '',
     paused: !state || state.paused, cover: small ? small.url : '', painting: pos < 0 ? -1 : order[pos], locked: locked,
-    mode: mode, news: newsSel, nstate: newsState, spotify: spotify };
+    mode: mode, news: newsSel, nstate: newsState, spotify: spotify, grab: grabOk + (grabErr ? ' / ' + grabErr : '') };
 }
 async function loadPlaylists() {
   if (!playlists.length) {
