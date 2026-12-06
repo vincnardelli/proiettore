@@ -73,33 +73,9 @@
 <div id="toast"></div>
 
 <script src="qr.js"></script>
+<script src="paintings.js"></script>
 <script>
 /* ---------- Quadri ---------- */
-var COMMONS = 'https://commons.wikimedia.org/wiki/Special:FilePath/';
-var PAINTINGS = [
-  ['Nighthawks', '1942', 'Nighthawks by Edward Hopper 1942.jpg'],
-  ['Morning Sun', '1952', 'Edward Hopper - Morning Sun - c 1952 - Columbus Museum of Art.jpg'],
-  ['Cape Cod Evening', '1939', 'Cape Cod Evening.jpg'],
-  ['Ground Swell', '1939', 'Ground swell 2014.79.23.jpg'],
-  ['The Long Leg', '1935', 'The long leg.jpg'],
-  ['Hotel Room', '1931', 'Camera di albergo.jpg'],
-  ['Two on the Aisle', '1927', 'Two on the Aisle.jpg'],
-  ['Light at Two Lights', '1927', 'Light at Two Lights.jpg'],
-  ['Night Windows', '1928', 'Night Windows Hopper MOMA 1928.jpg'],
-  ['Blackwell’s Island', '1928', "Blackwell's Island Edward Hopper 1928.jpg"],
-  ['The Bootleggers', '1925', 'The Bootleggers Edward Hopper 1925.jpg'],
-  ['The Lee Shore', '1941', 'The Lee Shore.jpg'],
-  ['Apartment Houses', '1923', 'Apartment Houses by Edward Hopper.png'],
-  ['D. & R. G. Locomotive', '1925', 'D. & R. G. Locomotive.jpg'],
-  ['The City', '1927', 'The City 1927 UAMA.jpg'],
-  ['Coast Guard Station, Two Lights, Maine', '1927', 'Coast-Guard-Station-Two-Lights-Maine-Edward-Hopper-1927.jpg'],
-  ['White River at Sharon', '1937', 'White-River-at-Sharon-Edward-Hopper-1937.jpg'],
-  ['Saltillo Mansion', '1943', 'Saltillo-Mansion-Edward-Hopper-1943.jpg'],
-  ['Monhegan Houses, Maine', '1916–19', 'Monhegan Houses, Maine, by Edward Hopper, 1916-1919, oil on panel - Portland Museum of Art - Portland, Maine - DSC04187.jpg'],
-  ['Squam Light', '1912', 'Squam Light, by Edward Hopper.webp'],
-  ['Sailing', '1911', 'Sailing Edward Hopper 1911.jpg'],
-  ['Macombs Dam Bridge', '1935', 'Macombs-Dam-Bridge-Edward-Hopper-1935.jpg']
-];
 var PAINTING_SECONDS = 90;
 var order = PAINTINGS.map(function (_, i) { return i; });
 for (var i = order.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = order[i]; order[i] = order[j]; order[j] = t; }
@@ -107,13 +83,19 @@ for (var i = order.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * 
 order.splice(order.indexOf(0), 1); order.unshift(0);
 var pos = -1, front = 'bgA', paintTimer = null;
 
-function nextPainting() {
+var locked = false;
+function schedule() {
   clearTimeout(paintTimer);
-  pos = (pos + 1) % order.length;
+  if (!locked) { paintTimer = setTimeout(nextPainting, PAINTING_SECONDS * 1000); }
+}
+function showAt(newPos) {
+  clearTimeout(paintTimer);
+  pos = newPos;
   var p = PAINTINGS[order[pos]];
   var url = COMMONS + encodeURIComponent(p[2]) + '?width=1920';
   var img = new Image();
   img.onload = function () {
+    if (pos !== newPos) { return; }
     var back = front === 'bgA' ? 'bgB' : 'bgA';
     document.getElementById(back).style.backgroundImage = 'url("' + url + '")';
     document.getElementById(back).className = 'bg on';
@@ -121,11 +103,15 @@ function nextPainting() {
     front = back;
     document.getElementById('caption').innerHTML = '<b></b>Edward Hopper · ' + p[1];
     document.querySelector('#caption b').textContent = p[0];
-    paintTimer = setTimeout(nextPainting, PAINTING_SECONDS * 1000);
+    schedule();
   };
-  img.onerror = function () { paintTimer = setTimeout(nextPainting, 3000); };
+  img.onerror = function () { if (pos === newPos) { paintTimer = setTimeout(nextPainting, 3000); } };
   img.src = url;
 }
+function nextPainting() { showAt((pos + 1) % order.length); }
+// Quadro scelto dal telecomando (numero nell'elenco di paintings.js)
+function showPainting(i) { var p = order.indexOf(i); if (p >= 0) { showAt(p); } }
+function setLocked(v) { locked = v; schedule(); }
 
 /* ---------- Spotify: accesso ---------- */
 var CLIENT_ID = 'c974b1e28d534facb316b5be05226236';
@@ -374,7 +360,10 @@ if (!ctl) {
 function reply(obj) { fetch(RELAY + ctl + 'r', { method: 'POST', body: JSON.stringify(obj) }).catch(function () {}); }
 function nowPlaying() {
   var t = state && state.track_window && state.track_window.current_track;
-  return { type: 'now', track: t ? t.name : '', artist: t ? t.artists.map(function (a) { return a.name; }).join(', ') : '', paused: !state || state.paused };
+  var imgs = (t && t.album && t.album.images) || [];
+  var small = imgs.slice().sort(function (a, b) { return (a.width || 0) - (b.width || 0); })[1] || imgs[0];
+  return { type: 'now', track: t ? t.name : '', artist: t ? t.artists.map(function (a) { return a.name; }).join(', ') : '',
+    paused: !state || state.paused, cover: small ? small.url : '', painting: pos < 0 ? -1 : order[pos], locked: locked };
 }
 async function loadPlaylists() {
   if (!playlists.length) {
@@ -388,6 +377,9 @@ async function command(c) {
   else if (c === 'next') { if (player) { await player.nextTrack(); } showPlayer(); }
   else if (c === 'prev') { if (player) { await player.previousTrack(); } showPlayer(); }
   else if (c === 'paint') { nextPainting(); }
+  else if (/^show:\d+$/.test(c)) { showPainting(Number(c.slice(5))); }
+  else if (c === 'lock:1' || c === 'lock:0') { setLocked(c === 'lock:1'); toast(locked ? 'Quadro bloccato' : 'I quadri tornano a scorrere'); }
+  else if (c === 'sync') { }
   else if (c === 'qr') { showRemoteQr(60); }
   else if (c === 'lists') { var l = await loadPlaylists(); reply({ type: 'lists', names: l.map(function (p) { return p.name.slice(0, 60); }).slice(0, 50) }); return; }
   else if (/^play:\d+$/.test(c)) {
@@ -396,12 +388,13 @@ async function command(c) {
   }
   else if (c === 'hello') { toast('Telecomando collegato'); }
   else { return; }
-  setTimeout(function () { reply(nowPlaying()); }, 1200);
+  setTimeout(function () { reply(nowPlaying()); }, 700);
 }
+var lastCmdId = '';
 function listenCommands() {
   var es = new EventSource(RELAY + ctl + '/sse');
   es.onmessage = function (ev) {
-    try { var m = JSON.parse(ev.data).message; if (m) { command(String(m)).catch(function (e) { toast('Errore: ' + e.message); }); } } catch (e) {}
+    try { var d = JSON.parse(ev.data); if (d.id === lastCmdId) { return; } lastCmdId = d.id; var m = d.message; if (m) { command(String(m)).catch(function (e) { toast('Errore: ' + e.message); }); } } catch (e) {}
   };
 }
 function showRemoteQr(seconds) {

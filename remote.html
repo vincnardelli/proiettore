@@ -2,71 +2,244 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Proiettore">
 <meta name="theme-color" content="#0b0d10">
-<title>Telecomando proiettore</title>
+<link rel="apple-touch-icon" href="icon.png">
+<title>Proiettore</title>
 <style>
-  html, body { margin: 0; background: #0b0d10; color: #fff; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
-  body { padding: 24px 18px calc(24px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; }
-  #now { min-height: 64px; margin-bottom: 20px; }
-  #track { font-size: 22px; font-weight: 600; }
-  #artist { font-size: 16px; color: rgba(255,255,255,.7); margin-top: 4px; }
-  .row { display: flex; gap: 12px; margin-bottom: 12px; }
-  button { flex: 1; font-size: 18px; padding: 20px 8px; border: 0; border-radius: 14px; background: #1c2128; color: #fff; -webkit-tap-highlight-color: transparent; }
-  button:active { background: #fff; color: #000; }
-  button.big { font-size: 30px; padding: 24px 8px; }
-  h2 { font-size: 15px; font-weight: 500; color: rgba(255,255,255,.6); margin: 26px 0 10px; text-transform: uppercase; letter-spacing: .06em; }
-  .pl { display: block; width: 100%; text-align: left; padding: 16px 14px; margin-bottom: 8px; font-size: 17px; }
-  #err { color: #ff8a80; font-size: 15px; margin-top: 16px; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+    -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Roboto, Arial, sans-serif;
+    -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
+  body { position: fixed; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; }
+
+  header { flex: none; display: flex; align-items: center; justify-content: space-between;
+    padding: calc(14px + env(safe-area-inset-top)) 20px 10px; }
+  header h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+  #status { display: flex; align-items: center; font-size: 13px; color: rgba(255,255,255,.6); }
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: #f5a524; margin-right: 6px; }
+  #status.ok #dot { background: #30d158; }
+  #status.off #dot { background: #ff453a; }
+
+  main { flex: 1; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+    padding: 6px 16px calc(24px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  .card { background: #171b21; border-radius: 20px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 13px; font-weight: 600; color: rgba(255,255,255,.55); margin: 22px 4px 8px;
+    text-transform: uppercase; letter-spacing: .05em; display: flex; justify-content: space-between; align-items: center; }
+
+  #now { display: flex; align-items: center; min-height: 68px; }
+  #cover { flex: none; width: 68px; height: 68px; border-radius: 10px; background: #262c35 center/cover; }
+  #meta { min-width: 0; margin-left: 14px; }
+  #track { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #artist { font-size: 15px; color: rgba(255,255,255,.65); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #transport { display: flex; align-items: center; justify-content: space-around; margin-top: 18px; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; }
+  .round { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    transition: transform .12s, background .12s; }
+  .round svg { width: 30px; height: 30px; fill: #fff; }
+  .round.main { width: 76px; height: 76px; background: #fff; }
+  .round.main svg { fill: #0b0d10; width: 32px; height: 32px; }
+  .round.down { transform: scale(.9); background: rgba(255,255,255,.14); }
+  .round.main.down { background: #cfd3d8; }
+
+  #strip { display: flex; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-x;
+    margin: 0 -16px; padding: 4px 16px 6px; scrollbar-width: none; }
+  #strip::-webkit-scrollbar { display: none; }
+  .thumb { flex: none; width: 132px; margin-right: 10px; text-align: left; transition: transform .12s; }
+  .thumb.down { transform: scale(.95); }
+  .thumb i { display: block; width: 132px; height: 88px; border-radius: 12px; background: #1c2128 center/cover;
+    box-shadow: 0 0 0 0 #fff; transition: box-shadow .15s; }
+  .thumb.on i { box-shadow: 0 0 0 3px #fff; }
+  .thumb span { display: block; font-size: 12px; margin-top: 7px; color: rgba(255,255,255,.7);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb.on span { color: #fff; font-weight: 600; }
+
+  .rows { background: #171b21; border-radius: 16px; overflow: hidden; }
+  .line { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 52px;
+    padding: 0 16px; font-size: 17px; text-align: left; border-bottom: .5px solid rgba(255,255,255,.1); }
+  .line:last-child { border-bottom: 0; }
+  .line.down { background: rgba(255,255,255,.1); }
+  .line span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .line em { font-style: normal; color: rgba(255,255,255,.4); margin-left: 10px; }
+  .switch { flex: none; width: 51px; height: 31px; border-radius: 16px; background: #39393d; position: relative; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%;
+    background: #fff; transition: transform .2s; }
+  .switch.on { background: #30d158; }
+  .switch.on::after { transform: translateX(20px); }
+  .link { font-size: 13px; font-weight: 500; color: #6aa9ff; text-transform: none; letter-spacing: 0; padding: 6px 0 6px 12px; }
+  #err { color: #ff8a80; font-size: 14px; text-align: center; padding: 0 20px; min-height: 0; }
+  #err:not(:empty) { padding: 0 20px 10px; }
 </style>
 </head>
 <body>
-<div id="now"><div id="track">Telecomando</div><div id="artist">Collegamento al proiettore…</div></div>
-<div class="row">
-  <button class="big" data-c="prev" aria-label="Brano precedente">⏮</button>
-  <button class="big" data-c="toggle" aria-label="Pausa o riprendi">⏯</button>
-  <button class="big" data-c="next" aria-label="Brano successivo">⏭</button>
-</div>
-<div class="row">
-  <button data-c="paint">Cambia quadro</button>
-</div>
-<h2>Playlist</h2>
-<div id="lists"><button class="pl" data-c="lists">Carica le playlist</button></div>
+<header>
+  <h1>Proiettore</h1>
+  <div id="status"><span id="dot"></span><span id="stext">Collegamento…</span></div>
+</header>
 <div id="err"></div>
+<main>
+  <div class="card">
+    <div id="now">
+      <div id="cover"></div>
+      <div id="meta"><div id="track">—</div><div id="artist"></div></div>
+    </div>
+    <div id="transport">
+      <button class="round" data-a="prev" aria-label="Brano precedente"><svg viewBox="0 0 24 24"><path d="M5 5h2.4v14H5zM20 5v14L9 12z"/></svg></button>
+      <button class="round main" data-a="toggle" aria-label="Pausa o riprendi"><svg viewBox="0 0 24 24"><path id="pp" d="M7 4l14 8-14 8z"/></svg></button>
+      <button class="round" data-a="next" aria-label="Brano successivo"><svg viewBox="0 0 24 24"><path d="M16.6 5H19v14h-2.4zM4 5l11 7-11 7z"/></svg></button>
+    </div>
+  </div>
+
+  <h2>Quadro</h2>
+  <div id="strip"></div>
+  <div class="rows" style="margin-top:10px">
+    <button class="line" data-a="lock"><span>Blocca questo quadro</span><i class="switch" id="lock"></i></button>
+    <button class="line" data-a="paint"><span>Quadro successivo</span><em>›</em></button>
+  </div>
+
+  <h2>Playlist <button class="link" data-a="reload">Aggiorna</button></h2>
+  <div class="rows" id="lists"><div class="line"><span style="color:rgba(255,255,255,.5)">Carico le playlist…</span></div></div>
+</main>
+
+<script src="paintings.js"></script>
 <script>
 var RELAY = 'https://ntfy.sh/';
+var DEMO = /[?&]demo=1/.test(location.search);
 var topic = location.hash.slice(1);
-var ok = /^prjc[A-Za-z0-9]{20,}$/.test(topic);
-function err(t) { document.getElementById('err').textContent = t; }
-function send(c) {
-  if (!ok) { return; }
-  fetch(RELAY + topic, { method: 'POST', body: c }).then(function (r) {
-    err(r.ok ? '' : (r.status === 429 ? 'Troppi comandi per oggi, riprova più tardi.' : 'Comando non inviato (' + r.status + ').'));
-  }).catch(function () { err('Nessuna connessione.'); });
+var ok = DEMO || /^prjc[A-Za-z0-9]{20,}$/.test(topic);
+var S = { track: '', artist: '', paused: true, cover: '', painting: -1, locked: false };
+var lists = [], gotState = false, es = null, waitTimer = null;
+var $ = function (id) { return document.getElementById(id); };
+
+function err(t) { $('err').textContent = t; }
+function status(kind, text) { $('status').className = kind; $('stext').textContent = text; }
+
+function render() {
+  $('track').textContent = S.track || (gotState ? 'Niente in riproduzione' : '—');
+  $('artist').textContent = S.artist || '';
+  $('cover').style.backgroundImage = S.cover ? 'url("' + S.cover + '")' : 'none';
+  $('pp').setAttribute('d', S.paused ? 'M7 4l14 8-14 8z' : 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z');
+  $('lock').className = 'switch' + (S.locked ? ' on' : '');
+  var th = document.querySelectorAll('.thumb');
+  for (var i = 0; i < th.length; i++) { th[i].className = 'thumb' + (i === S.painting ? ' on' : ''); }
 }
-document.addEventListener('click', function (e) {
-  var b = e.target.closest('button'); if (b && b.dataset.c) { send(b.dataset.c); }
+function drawLists() {
+  var box = $('lists'); box.innerHTML = '';
+  lists.forEach(function (n, i) {
+    var b = document.createElement('button'); b.className = 'line'; b.dataset.a = 'play:' + i;
+    var s = document.createElement('span'); s.textContent = n; b.appendChild(s);
+    var e = document.createElement('em'); e.textContent = '›'; b.appendChild(e);
+    box.appendChild(b);
+  });
+  if (!lists.length) { box.innerHTML = '<div class="line"><span style="color:rgba(255,255,255,.5)">Nessuna playlist</span></div>'; }
+}
+
+function send(c) {
+  if (DEMO || !ok) { return; }
+  fetch(RELAY + topic, { method: 'POST', body: c }).then(function (r) {
+    err(r.ok ? '' : (r.status === 429 ? 'Troppi comandi in poco tempo: aspetta qualche secondo.' : 'Comando non inviato (' + r.status + ').'));
+  }).catch(function () { err('Nessuna connessione a internet.'); });
+}
+// Il telefono si aggiorna subito, senza aspettare la risposta del proiettore.
+function act(a) {
+  if (navigator.vibrate) { navigator.vibrate(8); }
+  if (a === 'toggle') { S.paused = !S.paused; send('toggle'); }
+  else if (a === 'next' || a === 'prev' || a === 'paint') { send(a); }
+  else if (a === 'lock') { S.locked = !S.locked; send('lock:' + (S.locked ? 1 : 0)); }
+  else if (a === 'reload') { $('lists').innerHTML = '<div class="line"><span style="color:rgba(255,255,255,.5)">Carico le playlist…</span></div>'; send('lists'); }
+  else if (a.indexOf('show:') === 0) { S.painting = Number(a.slice(5)); send(a); }
+  else if (a.indexOf('play:') === 0) { S.paused = false; send(a); }
+  render();
+}
+
+// Tocco: effetto "premuto" immediato, azione al rilascio solo se il dito non ha trascinato.
+var pressed = null, startX = 0, startY = 0;
+function target(e) { return e.target.closest ? e.target.closest('[data-a]') : null; }
+document.addEventListener('pointerdown', function (e) {
+  pressed = target(e); if (!pressed) { return; }
+  startX = e.clientX; startY = e.clientY; pressed.classList.add('down');
 });
-if (!ok) { err('Apri questa pagina inquadrando il codice mostrato dal proiettore.'); }
-else {
-  var es = new EventSource(RELAY + topic + 'r/sse');
-  es.onmessage = function (ev) {
-    try {
-      var m = JSON.parse(JSON.parse(ev.data).message);
-      if (m.type === 'now') {
-        document.getElementById('track').textContent = m.track || 'Niente in riproduzione';
-        document.getElementById('artist').textContent = m.track ? (m.paused ? 'In pausa · ' : '') + m.artist : '';
-      } else if (m.type === 'lists') {
-        var box = document.getElementById('lists'); box.innerHTML = '';
-        m.names.forEach(function (n, i) {
-          var b = document.createElement('button'); b.className = 'pl'; b.dataset.c = 'play:' + i; b.textContent = n; box.appendChild(b);
-        });
-      }
-    } catch (e) {}
+document.addEventListener('pointermove', function (e) {
+  if (pressed && (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10)) { pressed.classList.remove('down'); pressed = null; }
+});
+function release(e, fire) {
+  if (!pressed) { return; }
+  var b = pressed; pressed = null; b.classList.remove('down');
+  if (fire) { act(b.dataset.a); }
+}
+document.addEventListener('pointerup', function (e) { release(e, true); });
+document.addEventListener('pointercancel', function (e) { release(e, false); });
+// Niente zoom con due dita o doppio tocco, niente menu contestuale.
+['gesturestart', 'gesturechange', 'contextmenu', 'dblclick'].forEach(function (ev) {
+  document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false });
+});
+document.addEventListener('touchmove', function (e) { if (e.touches.length > 1) { e.preventDefault(); } }, { passive: false });
+
+// Miniature dei quadri
+(function () {
+  var strip = $('strip');
+  PAINTINGS.forEach(function (p, i) {
+    var b = document.createElement('button'); b.className = 'thumb'; b.dataset.a = 'show:' + i;
+    var im = document.createElement('i');
+    im.dataset.src = COMMONS + encodeURIComponent(p[2]) + '?width=330';
+    var s = document.createElement('span'); s.textContent = p[0];
+    b.appendChild(im); b.appendChild(s); strip.appendChild(b);
+  });
+  var io = new IntersectionObserver(function (items) {
+    items.forEach(function (it) {
+      if (it.isIntersecting) { it.target.style.backgroundImage = 'url("' + it.target.dataset.src + '")'; io.unobserve(it.target); }
+    });
+  }, { root: strip, rootMargin: '0px 300px' });
+  var all = strip.querySelectorAll('i'); for (var k = 0; k < all.length; k++) { io.observe(all[k]); }
+})();
+
+function onMessage(m) {
+  if (m.type === 'now') {
+    var first = !gotState; gotState = true; clearTimeout(waitTimer);
+    S.track = m.track; S.artist = m.artist; S.paused = m.paused; S.cover = m.cover || '';
+    if (typeof m.painting === 'number') { S.painting = m.painting; }
+    S.locked = !!m.locked;
+    status('ok', 'Collegato'); render();
+    if (first) {
+      var t = document.querySelectorAll('.thumb')[S.painting];
+      if (t) { $('strip').scrollLeft = Math.max(0, t.offsetLeft - 16); }
+      if (!lists.length) { send('lists'); }
+    }
+  } else if (m.type === 'lists') {
+    lists = m.names || []; try { localStorage.setItem('proiettore_lists', JSON.stringify(lists)); } catch (e) {}
+    drawLists();
+  }
+}
+function connect() {
+  if (es) { es.close(); }
+  status('', 'Collegamento…');
+  es = new EventSource(RELAY + topic + 'r/sse');
+  es.onopen = function () {
+    send('sync');
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(function () { status('off', 'Proiettore spento?'); }, 7000);
   };
-  es.onopen = function () { send('hello'); };
+  es.onmessage = function (ev) { try { onMessage(JSON.parse(JSON.parse(ev.data).message)); } catch (e) {} };
+}
+
+try { lists = JSON.parse(localStorage.getItem('proiettore_lists') || '[]'); } catch (e) {}
+if (lists.length) { drawLists(); }
+render();
+if (DEMO) {
+  lists = ['Jazz per la sera', 'Chet Baker', 'Piano notturno', 'Bossa nova', 'Miles Davis', 'Colonne sonore']; drawLists();
+  onMessage({ type: 'now', track: 'Blue in Green', artist: 'Miles Davis, Bill Evans', paused: false, cover: '', painting: 0, locked: false });
+} else if (!ok) {
+  status('off', 'Non collegato');
+  err('Apri questa pagina inquadrando il codice mostrato dal proiettore.');
+} else {
+  connect();
+  // Tornando sull'app dopo averla lasciata in secondo piano il collegamento va rifatto.
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { connect(); } });
 }
 </script>
 </body>
