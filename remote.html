@@ -140,13 +140,14 @@
 
 <script src="paintings.js"></script>
 <script src="channels.js"></script>
+<script src="mqtt.js"></script>
 <script>
-var RELAY = 'https://ntfy.sh/';
+var BROKER = 'wss://broker.emqx.io:8084/mqtt', link = null;
 var DEMO = /[?&]demo=1/.test(location.search);
 var topic = location.hash.slice(1);
 var ok = DEMO || /^prjc[A-Za-z0-9]{20,}$/.test(topic);
 var S = { track: '', artist: '', paused: true, cover: '', painting: -1, locked: false, mode: 'music', news: -1, nstate: '' };
-var lists = [], gotState = false, es = null, waitTimer = null;
+var lists = [], gotState = false, waitTimer = null, base = 'proiettore/' + topic + '/';
 var $ = function (id) { return document.getElementById(id); };
 
 function err(t) { $('err').textContent = t; }
@@ -182,9 +183,8 @@ function drawLists() {
 
 function send(c) {
   if (DEMO || !ok) { return; }
-  fetch(RELAY + topic, { method: 'POST', body: c }).then(function (r) {
-    err(r.ok ? '' : (r.status === 429 ? 'Troppi comandi in poco tempo: aspetta qualche secondo.' : 'Comando non inviato (' + r.status + ').'));
-  }).catch(function () { err('Nessuna connessione a internet.'); });
+  if (!link || !link.connected) { err('Collegamento in corso, riprova tra un attimo.'); return; }
+  err(''); link.publish(base + 'cmd', c);
 }
 // Il telefono si aggiorna subito, senza aspettare la risposta del proiettore.
 function act(a) {
@@ -259,6 +259,7 @@ CHANNELS.forEach(function (c, i) {
 setInterval(function () { if (S.mode === 'news' && !document.hidden) { chanThumbs(); } }, 60000);
 
 function onMessage(m) {
+  if (m.type === 'off') { gotState = false; status('off', 'App chiusa sul proiettore'); return; }
   if (m.type === 'now') {
     var first = !gotState; gotState = true; clearTimeout(waitTimer);
     S.track = m.track; S.artist = m.artist; S.paused = m.paused; S.cover = m.cover || '';
@@ -277,15 +278,16 @@ function onMessage(m) {
   }
 }
 function connect() {
-  if (es) { es.close(); }
   status('', 'Collegamento…');
-  es = new EventSource(RELAY + topic + 'r/sse');
-  es.onopen = function () {
-    send('sync');
+  link = mqtt.connect(BROKER, { keepalive: 30, reconnectPeriod: 2000 });
+  link.on('connect', function () {
+    err(''); link.subscribe([base + 'state', base + 'lists']);
+    if (!gotState) { status('', 'Cerco il proiettore…'); }
     clearTimeout(waitTimer);
-    waitTimer = setTimeout(function () { status('off', 'Proiettore spento?'); }, 7000);
-  };
-  es.onmessage = function (ev) { try { onMessage(JSON.parse(JSON.parse(ev.data).message)); } catch (e) {} };
+    waitTimer = setTimeout(function () { if (!gotState) { status('off', 'Proiettore spento?'); } }, 5000);
+  });
+  link.on('message', function (t, p) { try { onMessage(JSON.parse(String(p))); } catch (e) {} });
+  link.on('close', function () { status('', 'Collegamento…'); });
 }
 
 try { lists = JSON.parse(localStorage.getItem('proiettore_lists') || '[]'); } catch (e) {}
@@ -300,7 +302,7 @@ if (DEMO) {
 } else {
   connect();
   // Tornando sull'app dopo averla lasciata in secondo piano il collegamento va rifatto.
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { connect(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !link.connected) { link.reconnect(); } });
 }
 </script>
 </body>

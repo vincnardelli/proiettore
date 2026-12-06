@@ -89,6 +89,7 @@
 <script src="qr.js"></script>
 <script src="paintings.js"></script>
 <script src="channels.js"></script>
+<script src="mqtt.js"></script>
 <script>
 /* ---------- Quadri ---------- */
 var PAINTING_SECONDS = 90;
@@ -118,7 +119,7 @@ function showAt(newPos) {
     front = back;
     document.getElementById('caption').innerHTML = '<b></b>Edward Hopper · ' + p[1];
     document.querySelector('#caption b').textContent = p[0];
-    schedule();
+    schedule(); pushState();
   };
   img.onerror = function () { if (pos === newPos) { paintTimer = setTimeout(nextPainting, 3000); } };
   img.src = url;
@@ -232,7 +233,7 @@ function onState(s) {
   var big = imgs.slice().sort(function (a, b) { return (b.width || 0) - (a.width || 0); })[0];
   render(t.name, t.artists.map(function (a) { return a.name; }).join(', '), big && big.url, s.paused);
   var key = t.uri + '|' + s.paused;
-  if (key !== lastTrack) { lastTrack = key; showPlayer(12); }
+  if (key !== lastTrack) { lastTrack = key; showPlayer(12); pushState(); }
 }
 setInterval(function () {
   if (!state || !state.duration) { return; }
@@ -381,7 +382,7 @@ function selectNews(i) {
       playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3 },
       events: {
         onReady: function (e) { e.target.unMute(); e.target.setVolume(100); e.target.playVideo(); },
-        onStateChange: function (e) { newsState = YT_STATES[e.data] || String(e.data); dbg('news ' + c.name + ' ' + newsState); },
+        onStateChange: function (e) { newsState = YT_STATES[e.data] || String(e.data); pushState(); dbg('news ' + c.name + ' ' + newsState); },
         onError: function (e) { newsState = 'errore ' + e.data; toast(c.name + ': diretta non disponibile (' + e.data + ')'); }
       } });
   });
@@ -456,7 +457,13 @@ if (!ctl) {
   ctl = 'prjc' + b64url(cr).replace(/[-_]/g, 'x');
   localStorage.setItem(K + 'ctl', ctl);
 }
-function reply(obj) { fetch(RELAY + ctl + 'r', { method: 'POST', body: JSON.stringify(obj) }).catch(function () {}); }
+// Collegamento diretto e senza limiti di messaggi; il nome casuale del canale fa da chiave.
+var BROKER = 'wss://broker.emqx.io:8084/mqtt', link = null, pushTimer = null;
+function reply(obj) {
+  if (link) { link.publish('proiettore/' + ctl + '/' + (obj.type === 'lists' ? 'lists' : 'state'), JSON.stringify(obj), { retain: true }); }
+}
+// Lo stato resta memorizzato sul canale: il telefono lo riceve appena si collega.
+function pushState() { clearTimeout(pushTimer); pushTimer = setTimeout(function () { reply(nowPlaying()); }, 400); }
 function nowPlaying() {
   var t = state && state.track_window && state.track_window.current_track;
   var imgs = (t && t.album && t.album.images) || [];
@@ -490,14 +497,13 @@ async function command(c) {
   }
   else if (c === 'hello') { toast('Telecomando collegato'); }
   else { return; }
-  setTimeout(function () { reply(nowPlaying()); }, 700);
+  pushState();
 }
-var lastCmdId = '';
 function listenCommands() {
-  var es = new EventSource(RELAY + ctl + '/sse');
-  es.onmessage = function (ev) {
-    try { var d = JSON.parse(ev.data); if (d.id === lastCmdId) { return; } lastCmdId = d.id; var m = d.message; if (m) { command(String(m)).catch(function (e) { toast('Errore: ' + e.message); }); } } catch (e) {}
-  };
+  link = mqtt.connect(BROKER, { keepalive: 30, reconnectPeriod: 3000,
+    will: { topic: 'proiettore/' + ctl + '/state', payload: JSON.stringify({ type: 'off' }), retain: true } });
+  link.on('connect', function () { link.subscribe('proiettore/' + ctl + '/cmd'); pushState(); });
+  link.on('message', function (t, p) { command(String(p)).catch(function (e) { toast('Errore: ' + e.message); }); });
 }
 function showRemoteQr(seconds) {
   var q = qrcode(0, 'L'); q.addData(REDIRECT + 'remote.html#' + ctl); q.make();
