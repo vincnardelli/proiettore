@@ -15,9 +15,11 @@
 <body>
 <div id="box">
   <h1>Prova Spotify</h1>
+  <div id="pair" style="display:none"><div style="font-size:3.6vh;margin-bottom:2vh">Inquadra il codice con il telefono e accedi a Spotify</div><div id="qr" style="background:#fff;display:inline-block;padding:2vh"></div></div>
   <div id="log"></div>
   <button id="reset">Esci e rifai il login</button>
 </div>
+<script src="qr.js"></script>
 <script>
 var CLIENT_ID = 'c974b1e28d534facb316b5be05226236';
 var REDIRECT = 'https://www.vincnardelli.com/proiettore/';
@@ -32,7 +34,7 @@ function say(text, cls) {
 }
 window.onerror = function (m) { say('Errore: ' + m, 'ko'); };
 document.getElementById('reset').onclick = function () {
-  ['access', 'refresh', 'expires', 'verifier'].forEach(function (k) { localStorage.removeItem(K + k); });
+  ['access', 'refresh', 'expires', 'verifier', 'topic'].forEach(function (k) { localStorage.removeItem(K + k); });
   location.href = REDIRECT;
 };
 
@@ -54,15 +56,38 @@ async function tokenRequest(params) {
   localStorage.setItem(K + 'expires', String(Date.now() + (j.expires_in - 60) * 1000));
   return j.access_token;
 }
-async function startLogin() {
+var RELAY = 'https://ntfy.sh/';
+async function startPairing() {
   var rnd = new Uint8Array(48); crypto.getRandomValues(rnd);
   var verifier = b64url(rnd);
+  var t = new Uint8Array(18); crypto.getRandomValues(t);
+  var topic = 'prj' + b64url(t).replace(/[-_]/g, 'x');
   localStorage.setItem(K + 'verifier', verifier);
+  localStorage.setItem(K + 'topic', topic);
   var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  location.href = 'https://accounts.spotify.com/authorize?' + form({
+  var url = 'https://accounts.spotify.com/authorize?' + form({
     client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
-    code_challenge_method: 'S256', code_challenge: b64url(hash), scope: SCOPES
+    code_challenge_method: 'S256', code_challenge: b64url(hash), scope: SCOPES, state: topic
   });
+  var q = qrcode(0, 'L'); q.addData(url); q.make();
+  document.getElementById('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  var svg = document.querySelector('#qr svg'); svg.style.width = '52vh'; svg.style.height = '52vh'; svg.style.display = 'block';
+  document.getElementById('pair').style.display = 'block';
+  say('In attesa del login dal telefono…');
+  // il codice arriva dal telefono; senza il "verifier", che resta qui, non serve a nessuno
+  var es = new EventSource(RELAY + topic + '/sse');
+  es.onmessage = async function (ev) {
+    try {
+      var code = JSON.parse(ev.data).message;
+      if (!code) { return; }
+      es.close();
+      document.getElementById('pair').style.display = 'none';
+      say('Login ricevuto dal telefono, chiedo il permesso…');
+      await tokenRequest({ grant_type: 'authorization_code', code: code, redirect_uri: REDIRECT, client_id: CLIENT_ID, code_verifier: verifier });
+      localStorage.removeItem(K + 'verifier'); localStorage.removeItem(K + 'topic');
+      location.href = REDIRECT;
+    } catch (e) { say('Errore: ' + e.message, 'ko'); }
+  };
 }
 async function getToken() {
   var access = localStorage.getItem(K + 'access');
@@ -120,17 +145,25 @@ function startPlayer() {
     var q = new URLSearchParams(location.search);
     if (q.get('error')) { say('Login rifiutato: ' + q.get('error'), 'ko'); return; }
     if (q.get('code')) {
-      say('Login ricevuto, chiedo il permesso…');
-      await tokenRequest({
-        grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT,
-        client_id: CLIENT_ID, code_verifier: localStorage.getItem(K + 'verifier')
-      });
-      history.replaceState(null, '', REDIRECT);
+      var state = q.get('state') || '';
+      if (state && state === localStorage.getItem(K + 'topic')) {
+        // login fatto su questo stesso dispositivo
+        await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT,
+          client_id: CLIENT_ID, code_verifier: localStorage.getItem(K + 'verifier') });
+        history.replaceState(null, '', REDIRECT);
+      } else if (/^prj[A-Za-z0-9]{20,}$/.test(state)) {
+        // siamo sul telefono: passo il codice al proiettore e mi fermo qui
+        document.getElementById('reset').style.display = 'none';
+        var r = await fetch(RELAY + state, { method: 'POST', body: q.get('code') });
+        history.replaceState(null, '', REDIRECT);
+        say(r.ok ? 'Fatto! Guarda il proiettore. Puoi chiudere questa pagina.' : 'Invio al proiettore non riuscito (' + r.status + ').', r.ok ? 'ok' : 'ko');
+        return;
+      } else { say('Login non riconosciuto.', 'ko'); return; }
     }
     var token = await getToken();
-    if (!token) { say('Apro il login di Spotify…'); setTimeout(startLogin, 1500); return; }
+    if (!token) { await startPairing(); return; }
     var me = await api('GET', '/me');
-    if (me.status !== 200) { say('Permesso non valido (' + me.status + '), rifaccio il login…', 'ko'); localStorage.removeItem(K + 'access'); localStorage.removeItem(K + 'refresh'); setTimeout(startLogin, 2000); return; }
+    if (me.status !== 200) { say('Permesso non valido (' + me.status + '), rifaccio il login…', 'ko'); localStorage.removeItem(K + 'access'); localStorage.removeItem(K + 'refresh'); await startPairing(); return; }
     say('Accesso riuscito. Piano: ' + me.json.product, me.json.product === 'premium' ? 'ok' : 'ko');
     startPlayer();
   } catch (e) { say('Errore: ' + e.message, 'ko'); }
