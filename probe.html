@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset="utf-8"><body style="background:#000;color:#fff;font:3vh sans-serif"><div id="o">prova decodifica</div>
+<script src="mqtt.js"></script>
+<script>
+var T = (/[?&]t=([a-z0-9]{16,})/.exec(location.search) || [])[1], c = mqtt.connect('wss://broker.emqx.io:8084/mqtt'), q = [];
+function report(m) { document.getElementById('o').innerHTML += '<br>' + m; if (c.connected) { c.publish('proiettore/' + T + '/probe', m); } else { q.push(m); } }
+c.on('connect', function () { q.forEach(function (m) { c.publish('proiettore/' + T + '/probe', m); }); q = []; });
+window.onerror = function (m) { report('ERRORE ' + m); };
+(async function () {
+  report('secure=' + isSecureContext + ' VideoDecoder=' + ('VideoDecoder' in window) + ' ImageDecoder=' + ('ImageDecoder' in window) + ' OffscreenCanvas=' + ('OffscreenCanvas' in window) + ' wasm=' + (typeof WebAssembly) + ' SAB=' + (typeof SharedArrayBuffer) + ' cores=' + navigator.hardwareConcurrency);
+  if (!('VideoDecoder' in window)) { return; }
+  var codecs = ['avc1.42E01E', 'avc1.4D401E', 'avc1.64001E', 'avc1.64001F', 'hev1.1.6.L93.B0', 'vp8', 'vp09.00.10.08', 'av01.0.04M.08'];
+  for (var i = 0; i < codecs.length; i++) {
+    for (var h of ['prefer-software', 'prefer-hardware', 'no-preference']) {
+      try { var r = await VideoDecoder.isConfigSupported({ codec: codecs[i], codedWidth: 640, codedHeight: 360, hardwareAcceleration: h }); report(codecs[i] + ' ' + h + ' -> ' + r.supported); }
+      catch (e) { report(codecs[i] + ' ' + h + ' eccezione ' + e.message); }
+    }
+  }
+  report('FINE');
+})();
+</script>
