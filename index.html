@@ -4,46 +4,150 @@
 <meta charset="utf-8">
 <title>Proiettore</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #101418; color: #fff; font-family: sans-serif; }
-  #box { padding: 6vh 6vw; }
-  h1 { font-size: 6vh; margin: 0 0 3vh; }
-  #log { font-size: 3.4vh; line-height: 1.5; white-space: pre-wrap; }
-  .ok { color: #7CFC9A; } .ko { color: #FF8A80; }
-  button { font-size: 3.4vh; padding: 1.5vh 3vw; margin-top: 3vh; }
+  html, body { margin: 0; height: 100%; background: #0b0d10; color: #fff; overflow: hidden;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  .bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-size: cover;
+    background-position: center; opacity: 0; transition: opacity 3s ease; }
+  .bg.on { opacity: 1; }
+  #shade { position: absolute; left: 0; bottom: 0; width: 100%; height: 45%;
+    background: linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,0)); transition: opacity 1s; }
+  #caption { position: absolute; right: 3vw; bottom: 4vh; text-align: right; font-size: 2.2vh;
+    color: rgba(255,255,255,.78); text-shadow: 0 1px 6px rgba(0,0,0,.8); }
+  #caption b { display: block; font-size: 2.8vh; font-weight: 500; color: #fff; }
+
+  #player { position: absolute; left: 3vw; bottom: 4vh; display: flex; align-items: center;
+    max-width: 62vw; transition: opacity .8s, transform .8s; }
+  #player.hidden { opacity: 0; transform: translateY(2vh); }
+  #cover { width: 15vh; height: 15vh; background: #222 center/cover; border-radius: .8vh;
+    box-shadow: 0 1vh 4vh rgba(0,0,0,.6); flex: none; }
+  #meta { margin-left: 2vw; min-width: 30vw; text-shadow: 0 1px 8px rgba(0,0,0,.9); }
+  #track { font-size: 4vh; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
+  #artist { font-size: 2.8vh; color: rgba(255,255,255,.82); margin-top: .6vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
+  #bar { height: .6vh; background: rgba(255,255,255,.25); border-radius: 1vh; margin-top: 1.8vh; overflow: hidden; }
+  #fill { height: 100%; width: 0; background: #fff; }
+  #hint { font-size: 1.9vh; color: rgba(255,255,255,.6); margin-top: 1.4vh; }
+
+  #menu { position: absolute; left: 0; top: 0; height: 100%; width: 38vw; background: rgba(8,10,12,.9);
+    padding: 5vh 2.5vw; box-sizing: border-box; transform: translateX(-100%); transition: transform .35s; }
+  #menu.open { transform: none; }
+  #menu h2 { margin: 0 0 3vh; font-size: 3.4vh; font-weight: 500; }
+  #list { overflow: hidden; height: 80vh; }
+  .item { font-size: 2.9vh; padding: 1.3vh 1.2vw; border-radius: .8vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255,255,255,.75); }
+  .item.sel { background: #fff; color: #000; }
+
+  #setup { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(8,10,12,.82);
+    display: none; align-items: center; justify-content: center; text-align: center; }
+  #setup.on { display: flex; }
+  #setup h1 { font-size: 4.4vh; font-weight: 500; margin: 0 0 3vh; }
+  #qr { background: #fff; display: inline-block; padding: 2vh; border-radius: 1vh; }
+  #msg { font-size: 2.6vh; margin-top: 2.5vh; color: rgba(255,255,255,.8); white-space: pre-wrap; }
+  #toast { position: absolute; left: 50%; top: 4vh; transform: translateX(-50%); background: rgba(0,0,0,.75);
+    padding: 1.2vh 2vw; border-radius: 1vh; font-size: 2.4vh; opacity: 0; transition: opacity .5s; }
+  #toast.on { opacity: 1; }
 </style>
 </head>
 <body>
-<div id="box">
-  <h1>Prova Spotify</h1>
-  <div id="pair" style="display:none"><div style="font-size:3.6vh;margin-bottom:2vh">Inquadra il codice con il telefono e accedi a Spotify</div><div id="qr" style="background:#fff;display:inline-block;padding:2vh"></div></div>
-  <div id="log"></div>
-  <button id="reset">Esci e rifai il login</button>
+<div class="bg" id="bgA"></div>
+<div class="bg" id="bgB"></div>
+<div id="shade"></div>
+<div id="caption"></div>
+
+<div id="player" class="hidden">
+  <div id="cover"></div>
+  <div id="meta">
+    <div id="track"></div>
+    <div id="artist"></div>
+    <div id="bar"><div id="fill"></div></div>
+    <div id="hint">OK pausa · ◀ ▶ brano · ▲ playlist · ▼ cambia quadro</div>
+  </div>
 </div>
+
+<div id="menu"><h2>Le tue playlist</h2><div id="list"></div></div>
+
+<div id="setup"><div>
+  <h1 id="setupTitle">Inquadra il codice con il telefono<br>e accedi a Spotify</h1>
+  <div id="qr"></div>
+  <div id="msg"></div>
+</div></div>
+<div id="toast"></div>
+
 <script src="qr.js"></script>
 <script>
+/* ---------- Quadri ---------- */
+var COMMONS = 'https://commons.wikimedia.org/wiki/Special:FilePath/';
+var PAINTINGS = [
+  ['Nighthawks', '1942', 'Nighthawks by Edward Hopper 1942.jpg'],
+  ['Morning Sun', '1952', 'Edward Hopper - Morning Sun - c 1952 - Columbus Museum of Art.jpg'],
+  ['Cape Cod Evening', '1939', 'Cape Cod Evening.jpg'],
+  ['Ground Swell', '1939', 'Ground swell 2014.79.23.jpg'],
+  ['The Long Leg', '1935', 'The long leg.jpg'],
+  ['Hotel Room', '1931', 'Camera di albergo.jpg'],
+  ['Two on the Aisle', '1927', 'Two on the Aisle.jpg'],
+  ['Light at Two Lights', '1927', 'Light at Two Lights.jpg'],
+  ['Night Windows', '1928', 'Night Windows Hopper MOMA 1928.jpg'],
+  ['Blackwell’s Island', '1928', "Blackwell's Island Edward Hopper 1928.jpg"],
+  ['The Bootleggers', '1925', 'The Bootleggers Edward Hopper 1925.jpg'],
+  ['The Lee Shore', '1941', 'The Lee Shore.jpg'],
+  ['Apartment Houses', '1923', 'Apartment Houses by Edward Hopper.png'],
+  ['D. & R. G. Locomotive', '1925', 'D. & R. G. Locomotive.jpg'],
+  ['The City', '1927', 'The City 1927 UAMA.jpg'],
+  ['Coast Guard Station, Two Lights, Maine', '1927', 'Coast-Guard-Station-Two-Lights-Maine-Edward-Hopper-1927.jpg'],
+  ['White River at Sharon', '1937', 'White-River-at-Sharon-Edward-Hopper-1937.jpg'],
+  ['Saltillo Mansion', '1943', 'Saltillo-Mansion-Edward-Hopper-1943.jpg'],
+  ['Monhegan Houses, Maine', '1916–19', 'Monhegan Houses, Maine, by Edward Hopper, 1916-1919, oil on panel - Portland Museum of Art - Portland, Maine - DSC04187.jpg'],
+  ['Squam Light', '1912', 'Squam Light, by Edward Hopper.webp'],
+  ['Sailing', '1911', 'Sailing Edward Hopper 1911.jpg'],
+  ['Macombs Dam Bridge', '1935', 'Macombs-Dam-Bridge-Edward-Hopper-1935.jpg']
+];
+var PAINTING_SECONDS = 90;
+var order = PAINTINGS.map(function (_, i) { return i; });
+for (var i = order.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = order[i]; order[i] = order[j]; order[j] = t; }
+// Nighthawks sempre per primo
+order.splice(order.indexOf(0), 1); order.unshift(0);
+var pos = -1, front = 'bgA', paintTimer = null;
+
+function nextPainting() {
+  clearTimeout(paintTimer);
+  pos = (pos + 1) % order.length;
+  var p = PAINTINGS[order[pos]];
+  var url = COMMONS + encodeURIComponent(p[2]) + '?width=1920';
+  var img = new Image();
+  img.onload = function () {
+    var back = front === 'bgA' ? 'bgB' : 'bgA';
+    document.getElementById(back).style.backgroundImage = 'url("' + url + '")';
+    document.getElementById(back).className = 'bg on';
+    document.getElementById(front).className = 'bg';
+    front = back;
+    document.getElementById('caption').innerHTML = '<b></b>Edward Hopper · ' + p[1];
+    document.querySelector('#caption b').textContent = p[0];
+    paintTimer = setTimeout(nextPainting, PAINTING_SECONDS * 1000);
+  };
+  img.onerror = function () { paintTimer = setTimeout(nextPainting, 3000); };
+  img.src = url;
+}
+
+/* ---------- Spotify: accesso ---------- */
 var CLIENT_ID = 'c974b1e28d534facb316b5be05226236';
 var REDIRECT = 'https://www.vincnardelli.com/proiettore/';
 var SCOPES = 'streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state playlist-read-private';
+var RELAY = 'https://ntfy.sh/';
 var K = 'proiettore_spotify_';
+var DEMO = /[?&]demo=1/.test(location.search);
 
-function say(text, cls) {
-  var d = document.createElement('div');
-  if (cls) { d.className = cls; }
-  d.textContent = text;
-  document.getElementById('log').appendChild(d);
+function msg(text) { document.getElementById('msg').textContent = text; }
+function toast(text) {
+  var t = document.getElementById('toast'); t.textContent = text; t.className = 'on';
+  clearTimeout(toast.timer); toast.timer = setTimeout(function () { t.className = ''; }, 5000);
 }
-window.onerror = function (m) { say('Errore: ' + m, 'ko'); };
-document.getElementById('reset').onclick = function () {
-  ['access', 'refresh', 'expires', 'verifier', 'topic'].forEach(function (k) { localStorage.removeItem(K + k); });
-  location.href = REDIRECT;
-};
-
 function b64url(buf) {
   var s = btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
   return s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function form(obj) {
   return Object.keys(obj).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(obj[k]); }).join('&');
+}
+function forget() {
+  ['access', 'refresh', 'expires', 'verifier', 'topic'].forEach(function (k) { localStorage.removeItem(K + k); });
 }
 async function tokenRequest(params) {
   var r = await fetch('https://accounts.spotify.com/api/token', {
@@ -55,39 +159,6 @@ async function tokenRequest(params) {
   if (j.refresh_token) { localStorage.setItem(K + 'refresh', j.refresh_token); }
   localStorage.setItem(K + 'expires', String(Date.now() + (j.expires_in - 60) * 1000));
   return j.access_token;
-}
-var RELAY = 'https://ntfy.sh/';
-async function startPairing() {
-  var rnd = new Uint8Array(48); crypto.getRandomValues(rnd);
-  var verifier = b64url(rnd);
-  var t = new Uint8Array(18); crypto.getRandomValues(t);
-  var topic = 'prj' + b64url(t).replace(/[-_]/g, 'x');
-  localStorage.setItem(K + 'verifier', verifier);
-  localStorage.setItem(K + 'topic', topic);
-  var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  var url = 'https://accounts.spotify.com/authorize?' + form({
-    client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
-    code_challenge_method: 'S256', code_challenge: b64url(hash), scope: SCOPES, state: topic
-  });
-  var q = qrcode(0, 'L'); q.addData(url); q.make();
-  document.getElementById('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-  var svg = document.querySelector('#qr svg'); svg.style.width = '52vh'; svg.style.height = '52vh'; svg.style.display = 'block';
-  document.getElementById('pair').style.display = 'block';
-  say('In attesa del login dal telefono…');
-  // il codice arriva dal telefono; senza il "verifier", che resta qui, non serve a nessuno
-  var es = new EventSource(RELAY + topic + '/sse');
-  es.onmessage = async function (ev) {
-    try {
-      var code = JSON.parse(ev.data).message;
-      if (!code) { return; }
-      es.close();
-      document.getElementById('pair').style.display = 'none';
-      say('Login ricevuto dal telefono, chiedo il permesso…');
-      await tokenRequest({ grant_type: 'authorization_code', code: code, redirect_uri: REDIRECT, client_id: CLIENT_ID, code_verifier: verifier });
-      localStorage.removeItem(K + 'verifier'); localStorage.removeItem(K + 'topic');
-      location.href = REDIRECT;
-    } catch (e) { say('Errore: ' + e.message, 'ko'); }
-  };
 }
 async function getToken() {
   var access = localStorage.getItem(K + 'access');
@@ -102,71 +173,172 @@ async function api(method, path, body) {
     method: method, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined
   });
-  var text = await r.text();
-  return { status: r.status, json: text ? (function () { try { return JSON.parse(text); } catch (e) { return null; } })() : null };
+  var text = await r.text(), json = null;
+  try { json = text ? JSON.parse(text) : null; } catch (e) {}
+  return { status: r.status, json: json };
 }
+async function startPairing() {
+  var rnd = new Uint8Array(48); crypto.getRandomValues(rnd);
+  var verifier = b64url(rnd);
+  var t = new Uint8Array(18); crypto.getRandomValues(t);
+  var topic = 'prj' + b64url(t).replace(/[-_]/g, 'x');
+  localStorage.setItem(K + 'verifier', verifier);
+  localStorage.setItem(K + 'topic', topic);
+  var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  var url = 'https://accounts.spotify.com/authorize?' + form({
+    client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
+    code_challenge_method: 'S256', code_challenge: b64url(hash), scope: SCOPES, state: topic
+  });
+  var q = qrcode(0, 'L'); q.addData(url); q.make();
+  document.getElementById('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  var svg = document.querySelector('#qr svg'); svg.style.width = '46vh'; svg.style.height = '46vh'; svg.style.display = 'block';
+  document.getElementById('setup').className = 'on';
+  msg('In attesa del login dal telefono…');
+  // Il telefono manda qui un codice usa-e-getta: senza il "verifier", che non lascia il proiettore, è inutile.
+  var es = new EventSource(RELAY + topic + '/sse');
+  es.onmessage = async function (ev) {
+    try {
+      var code = JSON.parse(ev.data).message;
+      if (!code) { return; }
+      es.close();
+      msg('Login ricevuto, un attimo…');
+      await tokenRequest({ grant_type: 'authorization_code', code: code, redirect_uri: REDIRECT, client_id: CLIENT_ID, code_verifier: verifier });
+      localStorage.removeItem(K + 'verifier'); localStorage.removeItem(K + 'topic');
+      location.href = REDIRECT;
+    } catch (e) { msg('Errore: ' + e.message); }
+  };
+}
+
+/* ---------- Spotify: lettore ---------- */
+var player = null, deviceId = null, state = null, stateAt = 0, hideTimer = null, lastTrack = '';
+
+function showPlayer(seconds) {
+  document.getElementById('player').className = '';
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(function () { if (!menuOpen) { document.getElementById('player').className = 'hidden'; } }, (seconds || 10) * 1000);
+}
+function render(track, artist, cover, paused) {
+  document.getElementById('track').textContent = (paused ? '❙❙  ' : '') + track;
+  document.getElementById('artist').textContent = artist;
+  document.getElementById('cover').style.backgroundImage = cover ? 'url("' + cover + '")' : 'none';
+}
+function onState(s) {
+  if (!s || !s.track_window || !s.track_window.current_track) { return; }
+  state = s; stateAt = Date.now();
+  var t = s.track_window.current_track;
+  var imgs = (t.album && t.album.images) || [];
+  var big = imgs.slice().sort(function (a, b) { return (b.width || 0) - (a.width || 0); })[0];
+  render(t.name, t.artists.map(function (a) { return a.name; }).join(', '), big && big.url, s.paused);
+  var key = t.uri + '|' + s.paused;
+  if (key !== lastTrack) { lastTrack = key; showPlayer(12); }
+}
+setInterval(function () {
+  if (!state || !state.duration) { return; }
+  var p = state.position + (state.paused ? 0 : Date.now() - stateAt);
+  document.getElementById('fill').style.width = Math.max(0, Math.min(100, 100 * p / state.duration)) + '%';
+}, 1000);
 
 function startPlayer() {
   window.onSpotifyWebPlaybackSDKReady = function () {
-    say('Lettore Spotify caricato.');
-    var player = new Spotify.Player({
-      name: 'Proiettore',
-      getOAuthToken: function (cb) { getToken().then(cb); },
-      volume: 0.5
-    });
-    player.addListener('initialization_error', function (e) { say('IL BROWSER NON È SUPPORTATO: ' + e.message, 'ko'); });
-    player.addListener('authentication_error', function (e) { say('Errore di accesso: ' + e.message, 'ko'); });
-    player.addListener('account_error', function (e) { say('Errore account (serve Premium): ' + e.message, 'ko'); });
-    player.addListener('playback_error', function (e) { say('Errore di riproduzione: ' + e.message, 'ko'); });
-    player.addListener('not_ready', function () { say('Lettore scollegato.', 'ko'); });
+    player = new Spotify.Player({ name: 'Proiettore', getOAuthToken: function (cb) { getToken().then(cb); }, volume: 0.6 });
+    player.addListener('initialization_error', function (e) { toast('Spotify non supportato: ' + e.message); });
+    player.addListener('authentication_error', function () { forget(); startPairing(); });
+    player.addListener('account_error', function (e) { toast('Serve Spotify Premium: ' + e.message); });
+    player.addListener('playback_error', function (e) { toast('Errore di riproduzione: ' + e.message); });
     player.addListener('ready', async function (d) {
-      say('PRONTO: il proiettore è un dispositivo Spotify.', 'ok');
-      var r = await api('PUT', '/me/player', { device_ids: [d.device_id], play: true });
-      say('Avvio della musica: risposta ' + r.status + (r.json && r.json.error ? ' ' + r.json.error.message : ''));
+      deviceId = d.device_id;
+      var r = await api('PUT', '/me/player', { device_ids: [deviceId], play: true });
+      if (r.status >= 400) { toast('Premi ▲ per scegliere una playlist'); }
     });
-    var last = '';
-    player.addListener('player_state_changed', function (s) {
-      if (!s || !s.track_window || !s.track_window.current_track) { return; }
-      var t = s.track_window.current_track;
-      var line = (s.paused ? 'In pausa: ' : 'IN RIPRODUZIONE: ') + t.name + ' · ' + t.artists.map(function (a) { return a.name; }).join(', ');
-      if (line !== last) { last = line; say(line, s.paused ? '' : 'ok'); }
-    });
-    player.connect().then(function (ok) { say('Collegamento: ' + (ok ? 'riuscito' : 'fallito'), ok ? '' : 'ko'); });
+    player.addListener('player_state_changed', onState);
+    player.connect();
   };
   var s = document.createElement('script');
   s.src = 'https://sdk.scdn.co/spotify-player.js';
-  s.onerror = function () { say('Il lettore Spotify non si è caricato.', 'ko'); };
+  s.onerror = function () { toast('Il lettore Spotify non si è caricato'); };
   document.body.appendChild(s);
 }
 
+/* ---------- Playlist ---------- */
+var menuOpen = false, playlists = [], sel = 0;
+function drawMenu() {
+  var list = document.getElementById('list'); list.innerHTML = '';
+  var first = Math.max(0, Math.min(sel - 5, playlists.length - 12));
+  playlists.slice(first, first + 12).forEach(function (p, i) {
+    var d = document.createElement('div');
+    d.className = 'item' + (first + i === sel ? ' sel' : '');
+    d.textContent = p.name;
+    list.appendChild(d);
+  });
+}
+async function openMenu() {
+  menuOpen = true; document.getElementById('menu').className = 'open'; showPlayer(600);
+  if (!playlists.length) {
+    if (DEMO) { playlists = ['Jazz per la sera', 'Chet Baker', 'Piano notturno', 'Bossa nova', 'Miles Davis', 'Colonne sonore'].map(function (n) { return { name: n }; }); }
+    else {
+      var r = await api('GET', '/me/playlists?limit=50');
+      playlists = (r.json && r.json.items || []).filter(Boolean).map(function (p) { return { name: p.name, uri: p.uri }; });
+    }
+  }
+  drawMenu();
+}
+function closeMenu() { menuOpen = false; document.getElementById('menu').className = ''; showPlayer(6); }
+async function choose() {
+  var p = playlists[sel]; closeMenu();
+  if (!p || !p.uri || !deviceId) { return; }
+  var r = await api('PUT', '/me/player/play?device_id=' + deviceId, { context_uri: p.uri });
+  if (r.status >= 400) { toast('Non riesco ad avviare la playlist (' + r.status + ')'); }
+}
+
+/* ---------- Telecomando ---------- */
+document.addEventListener('keydown', function (e) {
+  var k = e.keyCode;
+  if (k >= 37 && k <= 40 || k === 13) { e.preventDefault(); }
+  if (player && player.activateElement) { player.activateElement(); }
+  if (menuOpen) {
+    if (k === 38) { sel = Math.max(0, sel - 1); drawMenu(); }
+    else if (k === 40) { sel = Math.min(playlists.length - 1, sel + 1); drawMenu(); }
+    else if (k === 13) { choose(); }
+    else if (k === 37 || k === 8 || k === 27 || k === 461) { e.preventDefault(); closeMenu(); }
+    return;
+  }
+  if (k === 13) { if (player) { player.togglePlay(); } showPlayer(); }
+  else if (k === 39) { if (player) { player.nextTrack(); } showPlayer(); }
+  else if (k === 37) { if (player) { player.previousTrack(); } showPlayer(); }
+  else if (k === 38) { openMenu(); }
+  else if (k === 40) { nextPainting(); showPlayer(4); }
+});
+
+/* ---------- Avvio ---------- */
 (async function () {
-  say('Contesto sicuro: ' + window.isSecureContext);
   try {
     var q = new URLSearchParams(location.search);
-    if (q.get('error')) { say('Login rifiutato: ' + q.get('error'), 'ko'); return; }
     if (q.get('code')) {
-      var state = q.get('state') || '';
-      if (state && state === localStorage.getItem(K + 'topic')) {
-        // login fatto su questo stesso dispositivo
+      var st = q.get('state') || '';
+      if (st && st === localStorage.getItem(K + 'topic')) {
         await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT,
           client_id: CLIENT_ID, code_verifier: localStorage.getItem(K + 'verifier') });
         history.replaceState(null, '', REDIRECT);
-      } else if (/^prj[A-Za-z0-9]{20,}$/.test(state)) {
-        // siamo sul telefono: passo il codice al proiettore e mi fermo qui
-        document.getElementById('reset').style.display = 'none';
-        var r = await fetch(RELAY + state, { method: 'POST', body: q.get('code') });
+      } else if (/^prj[A-Za-z0-9]{20,}$/.test(st)) {
+        // Siamo sul telefono: passo il codice al proiettore e mi fermo qui.
+        var r = await fetch(RELAY + st, { method: 'POST', body: q.get('code') });
         history.replaceState(null, '', REDIRECT);
-        say(r.ok ? 'Fatto! Guarda il proiettore. Puoi chiudere questa pagina.' : 'Invio al proiettore non riuscito (' + r.status + ').', r.ok ? 'ok' : 'ko');
+        document.getElementById('qr').style.display = 'none';
+        document.getElementById('setupTitle').textContent = r.ok ? 'Fatto! Guarda il proiettore.' : 'Invio al proiettore non riuscito.';
+        msg(r.ok ? 'Puoi chiudere questa pagina.' : 'Errore ' + r.status);
+        document.getElementById('setup').className = 'on';
         return;
-      } else { say('Login non riconosciuto.', 'ko'); return; }
+      }
     }
+    nextPainting();
+    if (DEMO) { render('Almost Blue', 'Chet Baker', '', false); state = { position: 61000, duration: 180000, paused: false }; stateAt = Date.now(); showPlayer(600); return; }
+    if (q.get('error')) { toast('Login rifiutato: ' + q.get('error')); }
     var token = await getToken();
     if (!token) { await startPairing(); return; }
     var me = await api('GET', '/me');
-    if (me.status !== 200) { say('Permesso non valido (' + me.status + '), rifaccio il login…', 'ko'); localStorage.removeItem(K + 'access'); localStorage.removeItem(K + 'refresh'); await startPairing(); return; }
-    say('Accesso riuscito. Piano: ' + me.json.product, me.json.product === 'premium' ? 'ok' : 'ko');
+    if (me.status !== 200) { forget(); await startPairing(); return; }
     startPlayer();
-  } catch (e) { say('Errore: ' + e.message, 'ko'); }
+  } catch (e) { toast('Errore: ' + e.message); }
 })();
 </script>
 </body>
